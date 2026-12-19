@@ -31,10 +31,10 @@ describe('storage utility', () => {
     expect(AsyncStorage.removeItem).toHaveBeenCalledWith('user');
   });
 
-  it('swallows localStorage write failures on web', async () => {
+  it('swallows sessionStorage write failures on web', async () => {
     Platform.OS = 'web';
     // @ts-expect-error test shim
-    global.localStorage = {
+    global.sessionStorage = {
       setItem: jest.fn(() => {
         throw new Error('quota');
       }),
@@ -47,11 +47,11 @@ describe('storage utility', () => {
     errorSpy.mockRestore();
   });
 
-  it('uses localStorage on web', async () => {
+  it('keeps access tokens in memory and other keys in sessionStorage on web', async () => {
     Platform.OS = 'web';
     const store: Record<string, string> = {};
     // @ts-expect-error test shim
-    global.localStorage = {
+    global.sessionStorage = {
       setItem: jest.fn((key: string, value: string) => {
         store[key] = value;
       }),
@@ -61,11 +61,15 @@ describe('storage utility', () => {
       }),
     };
 
+    await storage.setItem('accessToken', 'secret');
+    expect(await storage.getItem('accessToken')).toBe('secret');
+    expect(global.sessionStorage.setItem).not.toHaveBeenCalledWith('accessToken', 'secret');
+
     await storage.setItem('user', 'value');
-    expect(global.localStorage.setItem).toHaveBeenCalledWith('user', 'value');
+    expect(global.sessionStorage.setItem).toHaveBeenCalledWith('user', 'value');
     await storage.getItem('user');
-    expect(global.localStorage.getItem).toHaveBeenCalledWith('user');
+    expect(global.sessionStorage.getItem).toHaveBeenCalledWith('user');
     await storage.removeItem('user');
-    expect(global.localStorage.removeItem).toHaveBeenCalledWith('user');
+    expect(global.sessionStorage.removeItem).toHaveBeenCalledWith('user');
   });
 });

@@ -1,5 +1,9 @@
-node_modules
+.venv
+__pycache__
+.pytest_cache
+.coverage
+htmlcov
+tests
 .env
 .git
-*.md
-__tests__
+*.pyc

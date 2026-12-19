@@ -53,13 +53,18 @@ def main() -> None:
                 "email": "donor@demo.local",
                 "password": hash_password("Password1"),
                 "phone": "1234567890",
-                "location": "Demo City",
+                "location": "New Delhi",
                 "role": "donor",
                 "bloodGroup": "O+",
                 "isAvailable": True,
                 "isMedicalHistoryClear": True,
+                "emailVerified": True,
+                "acceptedTerms": True,
+                "notificationsEnabled": True,
                 "nextEligibleDate": now,
                 "createdAt": now,
+                "coordinates": {"type": "Point", "coordinates": [77.2090, 28.6139]},
+                "blockedUsers": [],
             }
         },
         upsert=True,
@@ -72,12 +77,38 @@ def main() -> None:
                 "email": "hospital@demo.local",
                 "password": hash_password("Password1"),
                 "phone": "0987654321",
-                "location": "Demo City",
+                "location": "New Delhi",
                 "role": "hospital",
                 "isAvailable": True,
                 "isMedicalHistoryClear": True,
+                "emailVerified": True,
+                "acceptedTerms": True,
+                "hospitalVerified": True,
+                "verificationStatus": "verified",
+                "hospitalLicense": "DEMO-LIC-001",
+                "notificationsEnabled": True,
                 "nextEligibleDate": now,
                 "createdAt": now,
+                "coordinates": {"type": "Point", "coordinates": [77.2090, 28.6139]},
+                "blockedUsers": [],
+            }
+        },
+        upsert=True,
+    )
+    db.users.update_one(
+        {"email": "admin@demo.local"},
+        {
+            "$set": {
+                "name": "Demo Admin",
+                "email": "admin@demo.local",
+                "password": hash_password("Password1"),
+                "phone": "1111111111",
+                "location": "New Delhi",
+                "role": "admin",
+                "emailVerified": True,
+                "acceptedTerms": True,
+                "createdAt": now,
+                "blockedUsers": [],
             }
         },
         upsert=True,
@@ -94,13 +125,16 @@ def main() -> None:
                 "patientName": "Demo Patient",
                 "bloodGroup": "O+",
                 "hospital": "Demo General",
-                "location": "Ward 3",
+                "location": "New Delhi",
                 "units": 2,
                 "urgency": "Urgent",
                 "contact": "1112223333",
                 "status": "open",
                 "requestor": hospital["_id"],
+                "donorConfirmed": False,
+                "hospitalVerified": True,
                 "createdAt": now,
+                "coordinates": {"type": "Point", "coordinates": [77.2090, 28.6139]},
             }
         },
         upsert=True,
@@ -108,6 +142,7 @@ def main() -> None:
     print("Seeded demo accounts:")
     print("  donor@demo.local / Password1")
     print("  hospital@demo.local / Password1")
+    print("  admin@demo.local / Password1")
 
 
 if __name__ == "__main__":

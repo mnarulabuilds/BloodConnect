@@ -6,6 +6,8 @@ import { router } from 'expo-router';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import Location from '@/utils/Location';
+import { validatePassword, validatePhone } from '@/utils/validation';
+import { BLOOD_GROUPS } from '@/constants/data';
 
 const InputField = ({ label, icon, placeholder, value, onChange, secureTextEntry = false, error }: any) => {
     const colorScheme = useColorScheme() ?? 'light';
@@ -37,8 +39,9 @@ export default function RegisterScreen() {
 
     const [role, setRole] = useState<'Donor' | 'Recipient'>('Donor');
     const [isLoading, setIsLoading] = useState(false);
-    const [errors, setErrors] = useState<any>({});
+    const [errors, setErrors] = useState<Record<string, string>>({});
     const [generalError, setGeneralError] = useState('');
+    const [acceptedTerms, setAcceptedTerms] = useState(false);
     const [form, setForm] = useState({
         name: '',
         email: '',
@@ -46,6 +49,7 @@ export default function RegisterScreen() {
         password: '',
         bloodGroup: '',
         location: '',
+        hospitalLicense: '',
         latitude: null as number | null,
         longitude: null as number | null,
     });
@@ -88,24 +92,21 @@ export default function RegisterScreen() {
         }
     };
 
-    const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-
     const validate = () => {
-        let newErrors: any = {};
+        let newErrors: Record<string, string> = {};
         if (!form.name) newErrors.name = 'Full name is required';
         if (!form.email) {
             newErrors.email = 'Email address is required';
         } else if (!/\S+@\S+\.\S+/.test(form.email)) {
             newErrors.email = 'Please enter a valid email';
         }
-        if (!form.phone) newErrors.phone = 'Phone number is required';
+        const phoneResult = validatePhone(form.phone);
+        if (!phoneResult.valid) newErrors.phone = phoneResult.message || 'Invalid phone';
         if (!form.location) newErrors.location = 'Location is required';
         if (role === 'Donor' && !form.bloodGroup) newErrors.bloodGroup = 'Blood group is required';
-        if (!form.password) {
-            newErrors.password = 'Password is required';
-        } else if (form.password.length < 6) {
-            newErrors.password = 'Password must be at least 6 characters';
-        }
+        const passwordResult = validatePassword(form.password);
+        if (!passwordResult.valid) newErrors.password = passwordResult.message || 'Invalid password';
+        if (!acceptedTerms) newErrors.terms = 'Please accept the terms and medical disclaimer';
 
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
@@ -117,19 +118,21 @@ export default function RegisterScreen() {
 
         setIsLoading(true);
         try {
-            const payload: Record<string, unknown> = {
+            const payload = {
                 name: form.name,
                 email: form.email,
-                phone: form.phone,
+                phone: form.phone.replace(/\s+/g, ''),
                 password: form.password,
                 location: form.location,
                 role: role.toLowerCase() === 'donor' ? 'donor' : 'hospital',
+                acceptedTerms: true,
+                ...(form.bloodGroup ? { bloodGroup: form.bloodGroup } : {}),
+                ...(form.latitude != null ? { latitude: form.latitude } : {}),
+                ...(form.longitude != null ? { longitude: form.longitude } : {}),
+                ...(form.hospitalLicense ? { hospitalLicense: form.hospitalLicense } : {}),
             };
-            if (form.bloodGroup) payload.bloodGroup = form.bloodGroup;
-            if (form.latitude != null) payload.latitude = form.latitude;
-            if (form.longitude != null) payload.longitude = form.longitude;
 
-            await register(payload as any);
+            await register(payload);
             router.replace('/(tabs)');
         } catch (e: any) {
             setGeneralError(e.message);
@@ -231,7 +234,7 @@ export default function RegisterScreen() {
                         <View style={styles.inputContainer}>
                             <Text style={[styles.label, { color: theme.text }]}>Blood Group</Text>
                             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.groupScroll}>
-                                {bloodGroups.map(bg => (
+                                {BLOOD_GROUPS.map(bg => (
                                     <TouchableOpacity
                                         key={bg}
                                         style={[styles.groupChip, form.bloodGroup === bg && { backgroundColor: theme.primary, borderColor: theme.primary }]}
@@ -245,15 +248,36 @@ export default function RegisterScreen() {
                         </View>
                     )}
 
+                    {role === 'Recipient' && (
+                        <InputField
+                            label="Hospital license (optional)"
+                            icon="business-outline"
+                            placeholder="License number"
+                            value={form.hospitalLicense}
+                            onChange={(val: string) => updateForm('hospitalLicense', val)}
+                        />
+                    )}
+
                     <InputField
                         label="Password"
                         icon="lock-closed-outline"
-                        placeholder="••••••••"
+                        placeholder="Min 8 chars, 1 uppercase, 1 number"
                         value={form.password}
                         onChange={(val: string) => updateForm('password', val)}
                         secureTextEntry={true}
                         error={errors.password}
                     />
+
+                    <TouchableOpacity
+                        style={styles.termsRow}
+                        onPress={() => setAcceptedTerms((value) => !value)}
+                    >
+                        <Ionicons name={acceptedTerms ? 'checkbox' : 'square-outline'} size={22} color={theme.primary} />
+                        <Text style={[styles.termsText, { color: theme.textSecondary }]}>
+                            I accept the terms, privacy notice, and medical disclaimer. BloodConnect does not replace clinical screening.
+                        </Text>
+                    </TouchableOpacity>
+                    {errors.terms ? <Text style={styles.errorText}>{errors.terms}</Text> : null}
                 </View>
 
                 <TouchableOpacity
@@ -410,5 +434,16 @@ const styles = StyleSheet.create({
         fontSize: 14,
         fontWeight: '600',
         flex: 1,
+    },
+    termsRow: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 10,
+        marginTop: 8,
+    },
+    termsText: {
+        flex: 1,
+        fontSize: 13,
+        lineHeight: 18,
     }
 });

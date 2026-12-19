@@ -1,6 +1,7 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import { storage } from '../utils/storage';
 import { authService, setSessionExpiredHandler, userService } from '../utils/api';
+import { unregisterPushNotifications } from '../utils/notifications';
 import type { User, RegisterData } from '@/types';
 
 interface AuthContextType {
@@ -137,6 +138,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const logout = async () => {
     try {
+      await unregisterPushNotifications().catch(() => {});
       await authService.logout().catch(() => {});
       await storage.removeItem('accessToken');
       await storage.removeItem('refreshToken');

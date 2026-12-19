@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { notificationService } from './api';
+import { storage } from './storage';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -57,6 +58,7 @@ export async function registerForPushNotifications(): Promise<string | null> {
 
     const platform = Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'web';
     await notificationService.registerToken(token, platform);
+    await storage.setItem('pushToken', token);
 
     return token;
   } catch (error) {
@@ -65,11 +67,20 @@ export async function registerForPushNotifications(): Promise<string | null> {
   }
 }
 
-export async function unregisterPushNotifications(token: string): Promise<void> {
+export async function unregisterPushNotifications(token?: string | null): Promise<void> {
   try {
-    await notificationService.unregisterToken(token);
+    const pushToken = token ?? (await storage.getItem('pushToken'));
+    if (pushToken) {
+      await notificationService.unregisterToken(pushToken);
+    }
   } catch (error) {
     console.warn('Failed to unregister push token:', error);
+  } finally {
+    try {
+      await storage.removeItem('pushToken');
+    } catch {
+      // Best-effort local cleanup
+    }
   }
 }
 

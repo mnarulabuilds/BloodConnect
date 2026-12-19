@@ -5,9 +5,21 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.requests import Request
 
 from app.db import get_db
-from app.utils.security import decode_token
+from app.services.donor_eligibility import maybe_restore_availability
+from app.utils.security import decode_access_token
 
 security = HTTPBearer(auto_error=False)
+
+
+def _load_user(user_id: str) -> dict | None:
+    if not ObjectId.is_valid(user_id):
+        return None
+    user = get_db().users.find_one({"_id": ObjectId(user_id)})
+    if not user:
+        return None
+    user = maybe_restore_availability(user)
+    user["id"] = str(user["_id"])
+    return user
 
 
 def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(security)):
@@ -15,14 +27,13 @@ def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(
         raise HTTPException(status_code=401, detail={"success": False, "error": "Not authorized to access this route"})
 
     try:
-        payload = decode_token(credentials.credentials)
+        payload = decode_access_token(credentials.credentials)
     except Exception:
         raise HTTPException(status_code=401, detail={"success": False, "error": "Not authorized to access this route"})
 
-    user = get_db().users.find_one({"_id": ObjectId(payload["id"])})
+    user = _load_user(payload.get("id", ""))
     if not user:
         raise HTTPException(status_code=401, detail={"success": False, "error": "User no longer exists"})
-    user["id"] = str(user["_id"])
     return user
 
 
@@ -30,13 +41,15 @@ def get_optional_user(credentials: HTTPAuthorizationCredentials | None = Depends
     if credentials is None or credentials.scheme.lower() != "bearer":
         return None
     try:
-        payload = decode_token(credentials.credentials)
+        payload = decode_access_token(credentials.credentials)
     except Exception:
         return None
-    user = get_db().users.find_one({"_id": ObjectId(payload["id"])})
-    if not user:
-        return None
-    user["id"] = str(user["_id"])
+    return _load_user(payload.get("id", ""))
+
+
+def require_admin(user=Depends(get_current_user)):
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail={"success": False, "error": "Admin access required"})
     return user
 
 

@@ -7,6 +7,7 @@ import type {
   RequestFilterParams,
   DonorFilterParams,
   PaginationParams,
+  EligibilityAnswers,
 } from '@/types';
 import { resolveApiBaseUrl } from './apiBase';
 
@@ -66,7 +67,7 @@ api.interceptors.response.use(
 
     if (!error.response) {
       const networkError = new Error('Network error. Please check your connection.');
-      (networkError as any).isNetworkError = true;
+      (networkError as { isNetworkError?: boolean }).isNetworkError = true;
       return Promise.reject(networkError);
     }
 
@@ -117,12 +118,21 @@ export const authService = {
   register: (userData: RegisterData) => api.post('/auth/register', userData),
   refresh: (refreshToken: string) => api.post('/auth/refresh', { refreshToken }),
   logout: () => api.post('/auth/logout'),
+  forgotPassword: (email: string) => api.post('/auth/forgotpassword', { email }),
+  resetPassword: (token: string, password: string) => api.put(`/auth/resetpassword/${token}`, { password }),
+  verifyEmail: (token: string) => api.post('/auth/verify-email', { token }),
+  resendVerification: () => api.post('/auth/resend-verification'),
 };
 
 export const userService = {
   getMe: () => api.get('/users/me'),
   updateProfile: (userData: Record<string, unknown>) => api.put('/users/profile', userData),
   deleteAccount: () => api.delete('/users/me'),
+  submitEligibility: (answers: EligibilityAnswers) => api.post('/users/eligibility', answers),
+  submitHospitalVerification: (payload: { hospitalLicense: string; hospitalName?: string }) =>
+    api.post('/users/hospital-verification', payload),
+  blockUser: (userId: string) => api.post('/users/block', { userId }),
+  reportUser: (payload: { userId: string; reason: string; chatId?: string }) => api.post('/users/report', payload),
 };
 
 export const donorService = {
@@ -132,11 +142,14 @@ export const donorService = {
 };
 
 export const requestService = {
-  getRequests: () => api.get('/requests', { params: { limit: 3 } }),
+  getRequests: (params?: RequestFilterParams) =>
+    api.get('/requests', { params: { limit: 3, status: 'open', ...params } }),
   getRequestsPaginated: (params: RequestFilterParams) => api.get('/requests', { params }),
   createRequest: (requestData: CreateRequestData) => api.post('/requests', requestData),
   updateRequest: (id: string, requestData: Record<string, unknown>) => api.put(`/requests/${id}`, requestData),
   deleteRequest: (id: string) => api.delete(`/requests/${id}`),
+  acceptRequest: (id: string) => api.post(`/requests/${id}/accept`),
+  confirmDonation: (id: string) => api.post(`/requests/${id}/confirm-donation`),
 };
 
 export const chatService = {

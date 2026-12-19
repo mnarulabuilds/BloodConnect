@@ -1,4 +1,4 @@
-import { validateEmail, validateLoginForm, validateRequired } from '@/utils/validation';
+import { validateEmail, validateLoginForm, validatePassword, validatePhone, validateRequired } from '@/utils/validation';
 
 describe('validation utils', () => {
   it('validates email presence and format', () => {
@@ -24,5 +24,17 @@ describe('validation utils', () => {
     const emailOnlyInvalid = validateLoginForm('not-an-email', 'Password1');
     expect(emailOnlyInvalid.isValid).toBe(false);
     expect(emailOnlyInvalid.passwordError).toBe('');
+  });
+
+  it('validates password strength and phone format', () => {
+    expect(validatePassword('').valid).toBe(false);
+    expect(validatePassword('short').valid).toBe(false);
+    expect(validatePassword('a'.repeat(73) + 'A1').valid).toBe(false);
+    expect(validatePassword('password1').valid).toBe(false);
+    expect(validatePassword('Password').valid).toBe(false);
+    expect(validatePassword('Password1').valid).toBe(true);
+    expect(validatePhone('').valid).toBe(false);
+    expect(validatePhone('123').valid).toBe(false);
+    expect(validatePhone('1234567890').valid).toBe(true);
   });
 });

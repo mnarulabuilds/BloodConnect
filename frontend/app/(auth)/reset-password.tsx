@@ -3,9 +3,9 @@ import { StyleSheet, View, Text, TextInput, TouchableOpacity, useColorScheme, Ke
 import { Colors, Spacing } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import axios from 'axios';
+import { authService } from '@/utils/api';
 import { useToast } from '@/context/ToastContext';
-import { resolveApiBaseUrl } from '@/utils/apiBase';
+import { validatePassword } from '@/utils/validation';
 
 export default function ResetPasswordScreen() {
     const colorScheme = useColorScheme() ?? 'light';
@@ -26,8 +26,8 @@ export default function ResetPasswordScreen() {
         if (!password) {
             setPasswordError('Please enter a new password');
             hasError = true;
-        } else if (password.length < 6) {
-            setPasswordError('Password must be at least 6 characters');
+        } else if (!validatePassword(password).valid) {
+            setPasswordError(validatePassword(password).message || 'Invalid password');
             hasError = true;
         } else if (password !== confirmPassword) {
             setPasswordError('Passwords do not match');
@@ -42,8 +42,7 @@ export default function ResetPasswordScreen() {
         setGeneralError('');
 
         try {
-            const baseUrl = resolveApiBaseUrl();
-            await axios.put(`${baseUrl}/auth/resetpassword/${token}`, { password });
+            await authService.resetPassword(String(token), password);
 
             showToast({ message: 'Password reset successfully!', type: 'success', duration: 5000 });
             router.replace('/(auth)/login');

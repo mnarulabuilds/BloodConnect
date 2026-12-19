@@ -43,6 +43,8 @@ function RootLayoutNav() {
 
     if (!user && !inAuthGroup) {
       router.replace('/(auth)/login');
+    } else if (user && user.emailVerified === false && segments[0] !== 'verify-email') {
+      router.replace('/verify-email');
     } else if (user && inAuthGroup) {
       router.replace('/(tabs)');
     }
@@ -62,7 +64,9 @@ function RootLayoutNav() {
       }
     });
 
-    const receivedSub = addNotificationReceivedListener(() => {});
+    const receivedSub = addNotificationReceivedListener(() => {
+      // Foreground notifications are displayed by the OS handler.
+    });
 
     return () => {
       responseSub.remove();
@@ -81,6 +85,12 @@ function RootLayoutNav() {
           options={{ presentation: 'modal', title: 'Create Blood Request', headerShown: true }}
         />
         <Stack.Screen name="all-requests" options={{ headerShown: false }} />
+        <Stack.Screen name="my-requests" options={{ headerShown: false }} />
+        <Stack.Screen name="verify-email" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/notifications" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/privacy" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/help" options={{ headerShown: false }} />
+        <Stack.Screen name="settings/hospital" options={{ headerShown: false }} />
         <Stack.Screen name="chat/[id]" options={{ presentation: 'modal', headerShown: false }} />
       </Stack>
       <Toast />

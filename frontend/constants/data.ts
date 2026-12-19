@@ -1,16 +1,3 @@
-
-export interface Donor {
-    id: string;
-    name: string;
-    bloodGroup: string;
-    location: string;
-    distance: string;
-    lastDonated: string;
-    phone: string;
-    available: boolean;
-    avatar: string;
-}
-
 export const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
 
 export interface Hospital {

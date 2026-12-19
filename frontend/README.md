@@ -1,47 +1,40 @@
+# BloodConnect Frontend
 
-# 🩸 BloodConnect Universal App
+Expo / React Native client for BloodConnect. The same app runs on web, iOS, and Android.
 
-A premium, cross-platform React Native application designed to connect blood donors directly with those in need, eliminating the hospital middleman for faster, life-saving interactions.
+## Run
 
-## 🚀 Key Features
+From the repo root, Docker is the easiest path:
 
-- **Direct Peer-to-Peer Connection**: Search and filter donors directly by blood group and location.
-- **Urgent Request System**: Post emergency blood needs that are broadcasted to all nearby donors.
-- **Secure Donor Profiles**: Donors can manage their availability status to protect their privacy.
-- **Premium UX**: Modern, high-performance UI with support for both Light and Dark modes.
-- **Universal Support**: Runs on **Android, iOS, and Web** from a single codebase.
-
-## 🛠️ Technology Stack
-
-- **Framework**: React Native with Expo (SDK 51+)
-- **Navigation**: Expo Router (File-based navigation)
-- **Styling**: Native StyleSheet with custom Theme tokens
-- **Icons**: Expo Vector Icons (Ionicons)
-- **State**: React Hooks & Context API
-
-## 🏃 Getting Started
-
-### 1. Install Dependencies
 ```bash
+npm run dev:docker
+```
+
+Or start Expo directly:
+
+```bash
+cp .env.example .env
 npm install
+npm start
 ```
 
-### 2. Start Developing
+- Web: press `w`
+- Android: press `a` or `npm run android`
+- iOS: press `i` or `npm run ios`
+
+Set `EXPO_PUBLIC_API_BASE_URL` to your API, for example `http://localhost:5001/api` in local Docker.
+
+## Production web
+
+The production image is built from `frontend/Dockerfile` and served by nginx.
+
+## Mobile binaries
+
 ```bash
-npx expo start
+npx eas-cli login
+npx eas-cli init
+npx eas-cli build --profile preview --platform android
+npx eas-cli build --profile production --platform all
 ```
 
-- Press **`a`** for Android
-- Press **`i`** for iOS
-- Press **`w`** for Web
-
-## 📂 Project Structure
-
-- `app/(auth)`: Secure Login and Role-based Registration.
-- `app/(tabs)`: Main application navigation (Home, Donors, Profile).
-- `app/request-blood.tsx`: Modal for creating urgent blood requests.
-- `constants/theme.ts`: Global design system tokens.
-- `constants/data.ts`: Mock data for donors and requests.
-
----
-Built with ❤️ by BloodConnect Team.
+Update the API URL in `eas.json` before a store or preview build. Preview Android builds produce an installable APK.

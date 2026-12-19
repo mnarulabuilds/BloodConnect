@@ -147,7 +147,7 @@ export default function LoginScreen() {
                     </TouchableOpacity>
 
                     <View style={styles.footer}>
-                        <Text style={[styles.footerText, { color: theme.textSecondary }]}>Don't have an account? </Text>
+                        <Text style={[styles.footerText, { color: theme.textSecondary }]}>Need an account? </Text>
                         <TouchableOpacity onPress={() => router.push('/(auth)/register' as any)}>
                             <Text style={{ color: theme.primary, fontWeight: 'bold' }}>Register Now</Text>
                         </TouchableOpacity>

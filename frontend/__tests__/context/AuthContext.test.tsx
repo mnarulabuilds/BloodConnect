@@ -4,6 +4,10 @@ import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { authService, setSessionExpiredHandler, userService } from '@/utils/api';
 import { storage } from '@/utils/storage';
 
+jest.mock('@/utils/notifications', () => ({
+  unregisterPushNotifications: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock('@/utils/api', () => ({
   authService: {
     login: jest.fn(),

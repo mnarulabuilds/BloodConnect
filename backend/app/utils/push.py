@@ -5,10 +5,11 @@ import httpx
 from bson import ObjectId
 
 from app.db import get_db
-from app.services.donor_eligibility import eligible_donor_filter
+from app.services.donor_eligibility import eligible_donor_filter, restore_expired_cooldowns
 
 logger = logging.getLogger("bloodconnect.push")
 EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+DEFAULT_NOTIFY_RADIUS_KM = 50
 
 
 def send_push_notifications(push_tokens: list[str], title: str, body: str, data: dict[str, Any] | None = None) -> None:
@@ -52,11 +53,23 @@ def send_push_notifications(push_tokens: list[str], title: str, body: str, data:
 def notify_matching_donors(blood_request: dict, requestor_id: str) -> None:
     db = get_db()
     try:
+        if blood_request.get("hospitalVerified") is False:
+            return
+        restore_expired_cooldowns()
         filt = eligible_donor_filter(
-            blood_group=blood_request.get("bloodGroup"),
+            compatible_with=blood_request.get("bloodGroup"),
             exclude_user_id=ObjectId(requestor_id),
         )
-        matching = list(db.users.find(filt, {"_id": 1}))
+        coords = (blood_request.get("coordinates") or {}).get("coordinates")
+        if coords and len(coords) >= 2:
+            filt["coordinates"] = {
+                "$near": {
+                    "$geometry": {"type": "Point", "coordinates": [coords[0], coords[1]]},
+                    "$maxDistance": DEFAULT_NOTIFY_RADIUS_KM * 1000,
+                }
+            }
+        matching = list(db.users.find(filt, {"_id": 1, "notificationsEnabled": 1}))
+        matching = [donor for donor in matching if donor.get("notificationsEnabled", True)]
         if not matching:
             return
 
@@ -71,7 +84,7 @@ def notify_matching_donors(blood_request: dict, requestor_id: str) -> None:
         send_push_notifications(
             push_tokens,
             f"{emoji} {blood_request.get('bloodGroup')} Blood Needed",
-            f"{urgency} request at {blood_request.get('location')}. {blood_request.get('units', 1)} unit(s) needed.",
+            f"{urgency} request near {blood_request.get('location')}. {blood_request.get('units', 1)} unit(s) needed.",
             {
                 "type": "blood_request",
                 "requestId": str(blood_request.get("_id")),

@@ -90,11 +90,16 @@ export default function ChatsScreen() {
 
   const [chats, setChats] = useState<Chat[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
 
-  const fetchChats = useCallback(async () => {
+  const fetchChats = useCallback(async (nextPage = 1) => {
     try {
-      const response = await chatService.getChats();
-      setChats(response.data.data);
+      const response = await chatService.getChats({ page: nextPage, limit: 20 });
+      const nextChats = response.data.data as Chat[];
+      setChats((current) => (nextPage === 1 ? nextChats : [...current, ...nextChats]));
+      setPage(nextPage);
+      setHasMore(nextPage < (response.data.totalPages || 1));
     } catch (error) {
       console.error("Error fetching chats:", error);
     } finally {
@@ -104,7 +109,7 @@ export default function ChatsScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      fetchChats();
+      fetchChats(1);
     }, [fetchChats]),
   );
 
@@ -135,6 +140,10 @@ export default function ChatsScreen() {
           initialNumToRender={10}
           maxToRenderPerBatch={10}
           windowSize={10}
+          onEndReached={() => {
+            if (hasMore && !isLoading) fetchChats(page + 1);
+          }}
+          onEndReachedThreshold={0.4}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons

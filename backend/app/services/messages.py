@@ -21,6 +21,17 @@ def persist_chat_message(chat_id: str, sender_id: ObjectId, text: str) -> dict:
     if sender_id not in chat.get("participants", []):
         raise PermissionError("Not authorized to send messages in this chat")
 
+    other_ids = [pid for pid in chat.get("participants", []) if pid != sender_id]
+    sender = db.users.find_one({"_id": sender_id}, {"blockedUsers": 1})
+    blocked = {str(item) for item in (sender or {}).get("blockedUsers") or []}
+    if any(str(other_id) in blocked for other_id in other_ids):
+        raise PermissionError("You have blocked this user")
+    for other_id in other_ids:
+        other = db.users.find_one({"_id": other_id}, {"blockedUsers": 1})
+        other_blocked = {str(item) for item in (other or {}).get("blockedUsers") or []}
+        if str(sender_id) in other_blocked:
+            raise PermissionError("You cannot message this user")
+
     now = datetime.now(timezone.utc)
     message = {
         "chatId": ObjectId(chat_id),

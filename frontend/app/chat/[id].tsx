@@ -9,7 +9,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
 import { useChat } from '@/context/ChatContext';
 import { useToast } from '@/context/ToastContext';
-import { chatService } from '@/utils/api';
+import { chatService, userService } from '@/utils/api';
 import type { Message, Chat } from '@/types';
 
 export default function ChatRoomScreen() {
@@ -24,7 +24,9 @@ export default function ChatRoomScreen() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [oldestLoadedPage, setOldestLoadedPage] = useState(1);
   const flatListRef = useRef<FlatList>(null);
+  const MESSAGE_PAGE_SIZE = 50;
 
   useEffect(() => {
     fetchChatDetails();
@@ -65,12 +67,29 @@ export default function ChatRoomScreen() {
 
   const fetchMessages = async () => {
     try {
-      const response = await chatService.getMessages(id as string);
-      setMessages(response.data.data);
+      const first = await chatService.getMessages(id as string, { page: 1, limit: MESSAGE_PAGE_SIZE });
+      const totalPages = first.data.totalPages || 1;
+      const latest = totalPages === 1
+        ? first
+        : await chatService.getMessages(id as string, { page: totalPages, limit: MESSAGE_PAGE_SIZE });
+      setMessages(latest.data.data);
+      setOldestLoadedPage(totalPages);
     } catch (error) {
       console.error('Error fetching messages:', error);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const loadOlderMessages = async () => {
+    if (oldestLoadedPage <= 1) return;
+    const previousPage = oldestLoadedPage - 1;
+    try {
+      const response = await chatService.getMessages(id as string, { page: previousPage, limit: MESSAGE_PAGE_SIZE });
+      setMessages((current) => [...response.data.data, ...current]);
+      setOldestLoadedPage(previousPage);
+    } catch (error) {
+      console.error('Error loading older messages:', error);
     }
   };
 
@@ -162,8 +181,21 @@ export default function ChatRoomScreen() {
             {socket?.connected ? 'Online' : 'Connecting...'}
           </Text>
         </View>
-        <TouchableOpacity style={styles.callBtn}>
-          <Ionicons name="call-outline" size={22} color={theme.primary} />
+        <TouchableOpacity
+          style={styles.callBtn}
+          onPress={async () => {
+            if (!otherUser?._id) return;
+            try {
+              await userService.reportUser({ userId: otherUser._id, reason: 'Reported from chat', chatId: String(id) });
+              await userService.blockUser(otherUser._id);
+              showToast({ message: 'User reported and blocked.', type: 'success' });
+              router.back();
+            } catch {
+              showToast({ message: 'Could not report this user.', type: 'error' });
+            }
+          }}
+        >
+          <Ionicons name="flag-outline" size={22} color={theme.primary} />
         </TouchableOpacity>
       </View>
 
@@ -178,6 +210,13 @@ export default function ChatRoomScreen() {
         initialNumToRender={20}
         maxToRenderPerBatch={10}
         windowSize={15}
+        ListHeaderComponent={
+          oldestLoadedPage > 1 ? (
+            <TouchableOpacity onPress={loadOlderMessages} style={styles.loadOlderBtn}>
+              <Text style={{ color: theme.primary, fontWeight: '600' }}>Load older messages</Text>
+            </TouchableOpacity>
+          ) : null
+        }
       />
 
       <View style={[styles.inputContainer, { backgroundColor: theme.surface, borderTopColor: theme.border }]}>
@@ -219,6 +258,7 @@ const styles = StyleSheet.create({
   headerStatus: { fontSize: 12 },
   callBtn: { padding: 5 },
   messageList: { padding: Spacing.md, paddingBottom: 20 },
+  loadOlderBtn: { alignItems: 'center', paddingVertical: 10 },
   messageWrapper: { marginVertical: 4, flexDirection: 'row' },
   myMessageWrapper: { justifyContent: 'flex-end' },
   otherMessageWrapper: { justifyContent: 'flex-start' },

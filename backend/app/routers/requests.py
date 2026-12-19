@@ -5,21 +5,47 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
 from app.db import get_db
 from app.dependencies import get_current_user
-from app.rate_limit import limiter, public_api_limit
+from app.rate_limit import limiter, public_api_limit, write_api_limit
 from app.schemas import CreateRequestBody, UpdateRequestBody
+from app.services.blood_compat import is_compatible
+from app.services.donor_eligibility import eligible_donor_filter
 from app.utils.mongo_helpers import is_valid_object_id, requestor_public, serialize_doc
 from app.utils.push import notify_matching_donors
 
 router = APIRouter(prefix="/api/requests", tags=["requests"])
 
 
-def _serialize_public_request(doc: dict) -> dict:
+def _can_see_sensitive(doc: dict, viewer: dict) -> bool:
+    if str(doc.get("requestor")) == str(viewer["_id"]):
+        return True
+    if doc.get("donor") and str(doc.get("donor")) == str(viewer["_id"]) and doc.get("status") in {"accepted", "completed"}:
+        return True
+    return viewer.get("role") == "admin"
+
+
+def _serialize_request(doc: dict, viewer: dict) -> dict:
     serialized = serialize_doc(doc) or {}
     requestor_id = doc.get("requestor")
     if isinstance(requestor_id, ObjectId):
         user = get_db().users.find_one({"_id": requestor_id}, {"name": 1})
         serialized["requestor"] = requestor_public(user)
+    if not _can_see_sensitive(doc, viewer):
+        serialized.pop("contact", None)
+        serialized.pop("patientName", None)
     return serialized
+
+
+def _apply_cooldown(donor_id) -> None:
+    get_db().users.update_one(
+        {"_id": donor_id if isinstance(donor_id, ObjectId) else ObjectId(donor_id)},
+        {
+            "$set": {
+                "lastDonationDate": datetime.now(timezone.utc),
+                "nextEligibleDate": datetime.now(timezone.utc) + timedelta(days=90),
+                "isAvailable": False,
+            }
+        },
+    )
 
 
 @router.get("")
@@ -31,6 +57,8 @@ def get_requests(
     bloodGroup: str | None = None,
     urgency: str | None = None,
     status: str | None = None,
+    mine: bool = False,
+    user=Depends(get_current_user),
 ):
     page = max(1, page)
     limit = min(50, max(1, limit))
@@ -39,14 +67,23 @@ def get_requests(
         filt["bloodGroup"] = bloodGroup
     if urgency:
         filt["urgency"] = urgency
-    if status:
+    if mine:
+        filt["$or"] = [{"requestor": user["_id"]}, {"donor": user["_id"]}]
+        if status:
+            filt["status"] = status
+    elif status:
         filt["status"] = status
+    else:
+        filt["status"] = {"$in": ["open", "accepted"]}
+
+    if not mine and user.get("role") != "admin":
+        filt["hospitalVerified"] = {"$ne": False}
 
     db = get_db()
     skip = (page - 1) * limit
     docs = list(db.bloodrequests.find(filt).sort("createdAt", -1).skip(skip).limit(limit))
     total = db.bloodrequests.count_documents(filt)
-    data = [_serialize_public_request(doc) for doc in docs]
+    data = [_serialize_request(doc, user) for doc in docs]
     return {
         "success": True,
         "totalCount": total,
@@ -58,7 +95,13 @@ def get_requests(
 
 
 @router.post("")
-def create_request(body: CreateRequestBody, background_tasks: BackgroundTasks, user=Depends(get_current_user)):
+@limiter.limit(write_api_limit())
+def create_request(
+    request: Request,
+    body: CreateRequestBody,
+    background_tasks: BackgroundTasks,
+    user=Depends(get_current_user),
+):
     db = get_db()
     doc = {
         "patientName": body.patientName,
@@ -70,16 +113,76 @@ def create_request(body: CreateRequestBody, background_tasks: BackgroundTasks, u
         "contact": body.contact,
         "status": "open",
         "requestor": user["_id"],
+        "donorConfirmed": False,
         "createdAt": datetime.now(timezone.utc),
+        "hospitalVerified": not (
+            user.get("role") == "hospital" and user.get("hospitalLicense") and not user.get("hospitalVerified")
+        ),
     }
+    if body.latitude is not None and body.longitude is not None:
+        doc["coordinates"] = {"type": "Point", "coordinates": [float(body.longitude), float(body.latitude)]}
+    elif user.get("coordinates"):
+        doc["coordinates"] = user["coordinates"]
     result = db.bloodrequests.insert_one(doc)
     doc["_id"] = result.inserted_id
-    background_tasks.add_task(notify_matching_donors, doc, str(user["_id"]))
+    if doc.get("hospitalVerified", True):
+        background_tasks.add_task(notify_matching_donors, doc, str(user["_id"]))
     return {"success": True, "data": serialize_doc(doc)}
 
 
+@router.post("/{request_id}/accept")
+@limiter.limit(write_api_limit())
+def accept_request(request: Request, request_id: str, user=Depends(get_current_user)):
+    if not is_valid_object_id(request_id):
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Invalid request ID", "code": "VALIDATION_ERROR"})
+    if user.get("role") != "donor":
+        raise HTTPException(status_code=403, detail={"success": False, "error": "Only donors can accept a request"})
+
+    db = get_db()
+    existing = db.bloodrequests.find_one({"_id": ObjectId(request_id)})
+    if not existing:
+        raise HTTPException(status_code=404, detail={"success": False, "error": "Request not found"})
+    if existing.get("status") != "open":
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Request is not open"})
+    if str(existing.get("requestor")) == str(user["_id"]):
+        raise HTTPException(status_code=400, detail={"success": False, "error": "You cannot accept your own request"})
+
+    eligible = db.users.find_one({"_id": user["_id"], **eligible_donor_filter()})
+    if not eligible:
+        raise HTTPException(status_code=400, detail={"success": False, "error": "You are not currently eligible to donate"})
+    if not is_compatible(user.get("bloodGroup"), existing.get("bloodGroup")):
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Your blood group is not compatible with this request"})
+
+    db.bloodrequests.update_one(
+        {"_id": existing["_id"]},
+        {"$set": {"status": "accepted", "donor": user["_id"], "acceptedAt": datetime.now(timezone.utc), "donorConfirmed": False}},
+    )
+    updated = db.bloodrequests.find_one({"_id": existing["_id"]})
+    return {"success": True, "data": _serialize_request(updated, user)}
+
+
+@router.post("/{request_id}/confirm-donation")
+@limiter.limit(write_api_limit())
+def confirm_donation(request: Request, request_id: str, user=Depends(get_current_user)):
+    if not is_valid_object_id(request_id):
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Invalid request ID", "code": "VALIDATION_ERROR"})
+    db = get_db()
+    existing = db.bloodrequests.find_one({"_id": ObjectId(request_id)})
+    if not existing:
+        raise HTTPException(status_code=404, detail={"success": False, "error": "Request not found"})
+    if str(existing.get("donor")) != str(user["_id"]):
+        raise HTTPException(status_code=403, detail={"success": False, "error": "Only the accepted donor can confirm donation"})
+    if existing.get("status") != "accepted":
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Request is not awaiting donation confirmation"})
+
+    db.bloodrequests.update_one({"_id": existing["_id"]}, {"$set": {"donorConfirmed": True, "donorConfirmedAt": datetime.now(timezone.utc)}})
+    updated = db.bloodrequests.find_one({"_id": existing["_id"]})
+    return {"success": True, "data": _serialize_request(updated, user)}
+
+
 @router.put("/{request_id}")
-def update_request(request_id: str, body: UpdateRequestBody, user=Depends(get_current_user)):
+@limiter.limit(write_api_limit())
+def update_request(request: Request, request_id: str, body: UpdateRequestBody, user=Depends(get_current_user)):
     if not is_valid_object_id(request_id):
         raise HTTPException(status_code=400, detail={"success": False, "error": "Invalid request ID", "code": "VALIDATION_ERROR"})
 
@@ -93,30 +196,24 @@ def update_request(request_id: str, body: UpdateRequestBody, user=Depends(get_cu
 
     updates = body.model_dump(exclude_unset=True)
     if updates.get("status") == "completed":
-        donor_id = updates.get("donor")
-        if not donor_id or not is_valid_object_id(donor_id):
-            raise HTTPException(status_code=400, detail={"success": False, "error": "Valid donor ID required to complete request"})
-        next_eligible = datetime.now(timezone.utc) + timedelta(days=90)
-        db.users.update_one(
-            {"_id": ObjectId(donor_id)},
-            {
-                "$set": {
-                    "lastDonationDate": datetime.now(timezone.utc),
-                    "nextEligibleDate": next_eligible,
-                    "isAvailable": False,
-                }
-            },
-        )
+        donor_id = existing.get("donor")
+        if not donor_id:
+            raise HTTPException(status_code=400, detail={"success": False, "error": "A donor must accept this request before it can be completed"})
+        if not existing.get("donorConfirmed"):
+            raise HTTPException(status_code=400, detail={"success": False, "error": "The donor must confirm the donation before completion"})
+        _apply_cooldown(donor_id)
+        updates["donor"] = str(donor_id)
 
-    allowed = {"status", "units", "urgency", "hospital", "location", "contact", "patientName", "donor"}
-    update_data = {k: (ObjectId(v) if k == "donor" and v else v) for k, v in updates.items() if k in allowed}
+    allowed = {"status", "units", "urgency", "hospital", "location", "contact", "patientName"}
+    update_data = {k: v for k, v in updates.items() if k in allowed}
     db.bloodrequests.update_one({"_id": ObjectId(request_id)}, {"$set": update_data})
     updated = db.bloodrequests.find_one({"_id": ObjectId(request_id)})
-    return {"success": True, "data": serialize_doc(updated)}
+    return {"success": True, "data": _serialize_request(updated, user)}
 
 
 @router.delete("/{request_id}")
-def delete_request(request_id: str, user=Depends(get_current_user)):
+@limiter.limit(write_api_limit())
+def delete_request(request: Request, request_id: str, user=Depends(get_current_user)):
     if not is_valid_object_id(request_id):
         raise HTTPException(status_code=400, detail={"success": False, "error": "Invalid request ID", "code": "VALIDATION_ERROR"})
 

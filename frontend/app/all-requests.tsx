@@ -22,13 +22,14 @@ const URGENCY_CONFIG: Record<string, { bg: string; text: string; icon: string }>
 
 const STATUS_CONFIG: Record<string, { bg: string; text: string }> = {
     open: { bg: '#E3F2FD', text: '#1565C0' },
+    accepted: { bg: '#FFF8E1', text: '#F57F17' },
     completed: { bg: '#E8F5E9', text: '#2E7D32' },
     cancelled: { bg: '#FFEBEE', text: '#C62828' },
 };
 
 const PAGE_SIZE_OPTIONS = [5, 10, 20];
 const URGENCY_FILTERS = ['All', 'Critical', 'Urgent', 'Normal'];
-const STATUS_FILTERS = ['All', 'open', 'completed', 'cancelled'];
+const STATUS_FILTERS = ['All', 'open', 'accepted', 'completed', 'cancelled'];
 
 // ─── Skeleton row ─────────────────────────────────────────────────────────
 function SkeletonRow({ theme }: { theme: typeof Colors.light }) {
@@ -66,7 +67,7 @@ export default function AllRequestsScreen() {
     const [totalCount, setTotalCount] = useState(0);
     const [pageSize, setPageSize] = useState(10);
     const [urgencyFilter, setUrgencyFilter] = useState('All');
-    const [statusFilter, setStatusFilter] = useState('All');
+    const [statusFilter, setStatusFilter] = useState('open');
     const [bloodGroupFilter, setBloodGroupFilter] = useState('');
     const [searchText, setSearchText] = useState('');
     const [helpingId, setHelpingId] = useState<string | null>(null);
@@ -103,6 +104,13 @@ export default function AllRequestsScreen() {
 
         setHelpingId(req._id);
         try {
+            if (user?.role === 'donor' && req.status === 'open') {
+                try {
+                    await requestService.acceptRequest(req._id);
+                } catch {
+                    // Continue to chat if already accepted by this donor.
+                }
+            }
             const res = await chatService.startChat(requestorId, req._id);
             router.push({ pathname: '/chat/[id]', params: { id: res.data.data._id } });
         } catch {

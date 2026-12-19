@@ -6,7 +6,7 @@ from bson import ObjectId
 from app.config import get_settings
 from app.db import get_db
 from app.utils.mongo_helpers import is_valid_object_id
-from app.utils.security import decode_token
+from app.utils.security import decode_access_token
 
 logger = logging.getLogger("bloodconnect.socket")
 
@@ -15,12 +15,16 @@ def create_socket_server() -> socketio.AsyncServer:
     settings = get_settings()
     is_dev = settings["APP_ENV"] in ("development", "test")
     cors_origins = "*" if is_dev else settings["CORS_ORIGINS"]
-    return socketio.AsyncServer(
-        async_mode="asgi",
-        cors_allowed_origins=cors_origins,
-        logger=False,
-        engineio_logger=False,
-    )
+    kwargs: dict = {
+        "async_mode": "asgi",
+        "cors_allowed_origins": cors_origins,
+        "logger": False,
+        "engineio_logger": False,
+    }
+    redis_url = settings.get("REDIS_URL")
+    if redis_url:
+        kwargs["client_manager"] = socketio.AsyncRedisManager(redis_url)
+    return socketio.AsyncServer(**kwargs)
 
 
 def register_socket_events(sio: socketio.AsyncServer) -> None:
@@ -30,21 +34,32 @@ def register_socket_events(sio: socketio.AsyncServer) -> None:
         if not token:
             return False
         try:
-            payload = decode_token(token)
+            payload = decode_access_token(token)
+            user = get_db().users.find_one({"_id": ObjectId(payload["id"])}, {"_id": 1})
+            if not user:
+                return False
             await sio.save_session(sid, {"userId": payload["id"]})
-            logger.info("User connected: %s", payload["id"])
+            logger.info("User connected")
         except Exception:
             return False
 
     @sio.event
     async def disconnect(sid):
-        session = await sio.get_session(sid)
-        logger.debug("User disconnected: %s", session.get("userId"))
+        try:
+            await sio.get_session(sid)
+        except KeyError:
+            return
 
     @sio.on("join_chat")
     async def join_chat(sid, chat_id):
-        session = await sio.get_session(sid)
-        user_id = session.get("userId")
+        try:
+            session = await sio.get_session(sid)
+        except KeyError:
+            return
+        user_id = (session or {}).get("userId")
+        if not user_id:
+            await sio.emit("error", {"error": "Not authorized to join this chat"}, to=sid)
+            return
         if not is_valid_object_id(chat_id):
             await sio.emit("error", {"error": "Invalid chat ID"}, to=sid)
             return

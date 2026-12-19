@@ -1,57 +1,49 @@
 # BloodConnect
 
-A full-stack blood donation platform that connects donors and recipients directly. Built with React Native (Expo) and FastAPI.
+A full-stack blood donation platform that connects donors and recipients. Built with React Native (Expo) and FastAPI. The same Expo app runs on web, iOS, and Android.
 
 ## Architecture
 
 ```
 BloodConnect/
-├── backend/          # FastAPI API + Socket.io (python-socketio)
-│   ├── app/          # Application code (routers, utils, Socket.io)
-│   └── tests/        # pytest suite
-├── frontend/         # React Native (Expo) app
-│   ├── app/          # Screens (Expo Router file-based routing)
-│   ├── components/   # Reusable UI components
-│   ├── context/      # React Context providers
-│   ├── constants/    # Theme, static data
-│   ├── types/        # TypeScript interfaces
-│   └── utils/        # API client, storage, validation, accessibility helpers
-├── docker-compose.yml        # Production-style stack (backend + MongoDB)
-├── docker-compose.dev.yml    # Local development stack (frontend + backend + MongoDB)
-└── package.json              # Root scripts (Docker dev, combined tests)
+├── backend/          # FastAPI API + Socket.io
+├── frontend/         # Expo app (web, iOS, Android)
+├── deploy/           # Caddy HTTPS config
+├── docker-compose.yml
+├── docker-compose.dev.yml
+├── docker-compose.https.yml
+└── package.json      # Repo-root scripts
 ```
 
-## Tech Stack
+## Tech stack
 
 | Layer | Technology |
 |-------|-----------|
 | Frontend | React Native, Expo SDK 54, TypeScript, Expo Router |
-| Backend | Python 3.12, FastAPI, Socket.io (python-socketio) |
+| Backend | Python 3.12, FastAPI, Socket.io |
 | Database | MongoDB |
-| Auth | JWT (access + refresh tokens), bcrypt |
-| Real-time | Socket.io (authenticated) |
-| Security | slowapi rate limits, CORS, Pydantic validation |
+| Auth | JWT access + refresh tokens, bcrypt |
+| Real-time | Socket.io with Redis adapter in production |
+| Deploy | Docker Compose + Caddy for web, EAS for mobile |
 
-## Run locally with Docker (recommended)
+## Run from the repo root
 
-One command starts **MongoDB**, **backend (uvicorn --reload)**, and **frontend (Expo web)**:
+### Prerequisites
+
+- Docker Desktop
+- Optional for native/manual runs: Node.js 20+, Python 3.12+, MongoDB 7
+
+### 1. Start the full local stack
 
 ```bash
 npm run dev:docker
 ```
+
+This starts MongoDB, the API, and the Expo web app.
 
 - Web app: [http://localhost:8081](http://localhost:8081)
-- API: [http://localhost:5001](http://localhost:5001) (host port 5001; macOS often reserves 5000 for AirPlay)
+- API: [http://localhost:5001](http://localhost:5001)
 - OpenAPI docs: [http://localhost:5001/docs](http://localhost:5001/docs)
-- MongoDB: `localhost:27017`
-
-Optional env overrides:
-
-```bash
-export JWT_SECRET="$(openssl rand -hex 32)"
-export CORS_ORIGIN=http://localhost:8081
-npm run dev:docker
-```
 
 Stop:
 
@@ -59,9 +51,37 @@ Stop:
 npm run dev:docker:down
 ```
 
-## Manual setup
+### 2. Seed demo accounts (optional)
 
-### Backend
+With the Docker stack running:
+
+```bash
+npm run seed:docker
+```
+
+Or, if you have a local backend virtualenv:
+
+```bash
+npm run seed
+```
+
+Demo logins:
+
+- `donor@demo.local` / `Password1`
+- `hospital@demo.local` / `Password1`
+- `admin@demo.local` / `Password1`
+
+New donor accounts must complete the health checklist on Profile before they appear in search.
+
+### 3. Run tests
+
+```bash
+npm test
+```
+
+## Manual setup without Docker
+
+Backend:
 
 ```bash
 cd backend
@@ -71,7 +91,7 @@ cp .env.example .env
 uvicorn app.main:combined_app --reload --port 5001
 ```
 
-### Frontend
+Frontend:
 
 ```bash
 cd frontend
@@ -80,49 +100,91 @@ npm install
 npm start
 ```
 
-## Testing & coverage
+## Mobile apps
 
-From the repo root:
+The Expo project in `frontend/` is the mobile app for iOS and Android.
 
-```bash
-npm test
-```
-
-- **Backend**: ≥85% coverage on Python app code (`npm run test:backend`)
-- **Frontend**: ≥85% coverage on core logic (context, utils, hooks, shared components) (`npm run test:frontend`)
-
-## Production Docker
+### Local development
 
 ```bash
-export JWT_SECRET=your_secret_here
-docker compose up -d
+npm run mobile:start
 ```
 
-## API Endpoints
+Then press `a` for Android or `i` for iOS. Simulators can use `http://localhost:5001/api`. A physical device needs your computer's LAN IP in `frontend/.env`:
 
-| Method | Route | Auth | Description |
-|--------|-------|------|-------------|
-| POST | /api/auth/register | No | Register a new user |
-| POST | /api/auth/login | No | Login |
-| POST | /api/auth/refresh | No | Refresh access token |
-| POST | /api/auth/logout | Yes | Logout (invalidate refresh token) |
-| POST | /api/auth/forgotpassword | No | Request password reset |
-| PUT | /api/auth/resetpassword/:token | No | Reset password |
-| GET | /api/donors | No | List eligible donors (paginated) |
-| GET | /api/donors/stats | No | Donor statistics |
-| GET | /api/requests | No | List blood requests (paginated) |
-| POST | /api/requests | Yes | Create blood request |
-| PUT | /api/requests/:id | Yes | Update blood request |
-| DELETE | /api/requests/:id | Yes | Delete blood request |
-| GET | /api/users/me | Yes | Current user profile |
-| PUT | /api/users/profile | Yes | Update user profile |
-| DELETE | /api/users/me | Yes | Delete account and related data |
-| GET | /api/chats | Yes | List user's chats |
-| GET | /api/chats/:id | Yes | Get single chat |
-| POST | /api/chats | Yes | Start a chat |
-| GET | /api/chats/:id/messages | Yes | Get chat messages |
-| POST | /api/chats/:id/messages | Yes | Send a message |
-| GET | /health | No | Health check |
+```bash
+EXPO_PUBLIC_API_BASE_URL=http://YOUR_LAN_IP:5001/api
+```
+
+### Installable and store builds
+
+1. Create an Expo account and install the EAS CLI.
+2. From `frontend/`, run `npx eas-cli login` and `npx eas-cli init`.
+3. Put your hosted API URL in `frontend/eas.json` (`preview` and `production` profiles).
+4. Build:
+
+```bash
+npm run mobile:build:preview
+npm run mobile:build:prod
+```
+
+Preview Android builds produce an APK you can install directly. Production builds are the store artifacts. Submit with:
+
+```bash
+cd frontend
+npx eas-cli submit --platform android
+npx eas-cli submit --platform ios
+```
+
+iOS store builds need an Apple Developer account. Android store builds need a Google Play Console account.
+
+## Host on the web
+
+1. Point a Linux server with Docker at this repo. Open ports 80 and 443.
+2. Copy `.env.example` to `.env` and set secrets, public URLs, and CORS.
+3. Point DNS for `WEB_DOMAIN` and `API_DOMAIN` at the server.
+4. Start production with HTTPS:
+
+```bash
+npm run prod:up:https
+```
+
+Without a domain, you can still start HTTP on the server IP:
+
+```bash
+npm run prod:up
+```
+
+- Web UI: `http://SERVER:8080`
+- API: `http://SERVER:5000`
+
+Set `CORS_ORIGIN` and `CLIENT_URL` to the public web origin, and `EXPO_PUBLIC_API_BASE_URL` to the public API URL before building the frontend image.
+
+### GitHub deploy pipeline
+
+`.github/workflows/ci.yml` runs lint, tests, and production image builds.
+
+`.github/workflows/deploy.yml` deploys on push to `main`/`master` when these repository secrets exist:
+
+- `DEPLOY_HOST`
+- `DEPLOY_USER`
+- `DEPLOY_SSH_KEY`
+- `DEPLOY_PATH` (directory of the cloned repo on the server)
+
+The server should already have Docker, this repo cloned at `DEPLOY_PATH`, and a production `.env`.
+
+## API notes
+
+Donor and request lists require login. Public donor cards hide phone numbers and exact GPS. Request contact details are visible to the request owner and the accepted donor.
+
+Request lifecycle:
+
+1. Recipient creates a request
+2. Compatible donor accepts
+3. Donor confirms donation
+4. Recipient marks the request completed
+
+Licensed hospital accounts stay pending until an admin verifies them. Their requests stay private until that review is complete.
 
 ## License
 

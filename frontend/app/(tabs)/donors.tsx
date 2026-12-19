@@ -1,6 +1,6 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { StyleSheet, View, Text, FlatList, TouchableOpacity, TextInput, useColorScheme, Animated, ActivityIndicator, Linking } from 'react-native';
+import { StyleSheet, View, Text, FlatList, TouchableOpacity, TextInput, useColorScheme, Animated, ActivityIndicator } from 'react-native';
 import { useFocusEffect, router } from 'expo-router';
 import { Colors, Spacing } from '@/constants/theme';
 import { BLOOD_GROUPS } from '@/constants/data';
@@ -8,21 +8,21 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { donorService, chatService } from '@/utils/api';
-import { Platform } from 'react-native';
 import Location from '@/utils/Location';
 import MapView, { Marker, Callout } from '@/utils/Maps';
 import { EmptyState } from '@/components/ui/EmptyState';
 
 interface Donor {
-  id: string;
+  id?: string;
   _id: string;
   name: string;
   bloodGroup: string;
   location: string;
-  phone: string;
+  phone?: string;
   isAvailable: boolean;
   role: string;
   avatar?: string;
+  distanceKm?: number;
   coordinates?: {
     coordinates: [number, number];
   };
@@ -39,18 +39,19 @@ export default function DonorsScreen() {
   const [isMapMode, setIsMapMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
-  const [userLocation, setUserLocation] = useState<any>(null);
+  const [userLocation, setUserLocation] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
 
   // Fetch user location once on mount
   useEffect(() => {
     getUserLocation();
   }, []);
 
-  // Re-fetch donors on screen focus and whenever the blood group filter changes
   useFocusEffect(
     useCallback(() => {
-      fetchDonors();
-    }, [selectedGroup])
+      fetchDonors(1);
+    }, [selectedGroup, userLocation])
   );
 
   const getUserLocation = async () => {
@@ -65,13 +66,21 @@ export default function DonorsScreen() {
     }
   };
 
-  const fetchDonors = async () => {
-    setIsLoading(true);
+  const fetchDonors = async (nextPage = 1) => {
+    setIsLoading(nextPage === 1);
     try {
       const response = await donorService.getDonors({
-        bloodGroup: selectedGroup || undefined
+        compatibleWith: selectedGroup || undefined,
+        latitude: userLocation?.latitude,
+        longitude: userLocation?.longitude,
+        radius: 25,
+        page: nextPage,
+        limit: 20,
       });
-      setDonors(response.data.data);
+      const nextDonors = response.data.data as Donor[];
+      setDonors((prev) => (nextPage === 1 ? nextDonors : [...prev, ...nextDonors]));
+      setPage(nextPage);
+      setHasMore(nextPage < (response.data.totalPages || 1));
     } catch (error) {
       console.error('Error fetching donors', error);
       showToast({ message: 'Failed to load donors', type: 'error' });
@@ -98,17 +107,6 @@ export default function DonorsScreen() {
       return matchesSearch && matchesGroup && isDonorAvailable;
     });
   }, [searchQuery, donors, selectedGroup]);
-
-  const handleCall = (phone: string) => {
-    if (!phone) {
-      showToast({ message: 'Phone number not available.', type: 'error' });
-      return;
-    }
-    Linking.openURL(`tel:${phone}`).catch(err => {
-      showToast({ message: 'Failed to open dialer.', type: 'error' });
-      console.error('Linking error:', err);
-    });
-  };
 
   const handleContact = async (recipientId: string) => {
     try {
@@ -151,7 +149,9 @@ export default function DonorsScreen() {
       <View style={styles.donorFooter}>
         <View style={styles.footerDetail}>
           <Text style={[styles.detailLabel, { color: theme.textSecondary }]}>Distance</Text>
-          <Text style={[styles.detailValue, { color: theme.text }]}>Nearby</Text>
+          <Text style={[styles.detailValue, { color: theme.text }]}>
+            {item.distanceKm != null ? `${item.distanceKm} km` : 'Nearby'}
+          </Text>
         </View>
         <TouchableOpacity
           style={[styles.contactButton, { backgroundColor: item.isAvailable ? theme.primary : theme.textSecondary }]}
@@ -226,65 +226,47 @@ export default function DonorsScreen() {
         </View>
       ) : isMapMode ? (
         <View style={styles.mapWrapper}>
-          {Platform.OS === 'web' ? (
-            <View style={styles.webPlaceholder}>
-              <Ionicons name="map-outline" size={64} color={theme.textSecondary} />
-              <Text style={[styles.webPlaceholderText, { color: theme.textSecondary }]}>
-                Interactive Map is available on our Mobile App!
-              </Text>
-              <Text style={{ color: theme.textSecondary, marginTop: 8 }}>
-                Please use the List View for now.
-              </Text>
-              <TouchableOpacity
-                style={[styles.toggleBtn, { backgroundColor: theme.primary, marginTop: 20, width: 150 }]}
-                onPress={() => setIsMapMode(false)}
-              >
-                <Text style={{ color: '#FFF', fontWeight: 'bold' }}>See List View</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <MapView
-              style={styles.map}
-              initialRegion={{
-                latitude: userLocation?.latitude || 28.6139,
-                longitude: userLocation?.longitude || 77.2090,
-                latitudeDelta: 0.1,
-                longitudeDelta: 0.1,
-              }}
-            >
-              {userLocation && (
+          <MapView
+            style={styles.map}
+            initialRegion={{
+              latitude: userLocation?.latitude || 28.6139,
+              longitude: userLocation?.longitude || 77.2090,
+              latitudeDelta: 0.1,
+              longitudeDelta: 0.1,
+            }}
+          >
+            {userLocation && (
+              <Marker
+                coordinate={{
+                  latitude: userLocation.latitude,
+                  longitude: userLocation.longitude,
+                }}
+                title="You are here"
+                pinColor="blue"
+              />
+            )}
+            {filteredDonors.map((donor) => (
+              donor.coordinates && (
                 <Marker
+                  key={donor._id}
                   coordinate={{
-                    latitude: userLocation.latitude,
-                    longitude: userLocation.longitude,
+                    latitude: donor.coordinates.coordinates[1],
+                    longitude: donor.coordinates.coordinates[0],
                   }}
-                  title="You are here"
-                  pinColor="blue"
-                />
-              )}
-              {filteredDonors.map((donor) => (
-                donor.coordinates && (
-                  <Marker
-                    key={donor._id}
-                    coordinate={{
-                      latitude: donor.coordinates.coordinates[1],
-                      longitude: donor.coordinates.coordinates[0],
-                    }}
-                    title={donor.name}
-                    description={`Blood Group: ${donor.bloodGroup}`}
-                  >
-                    <Callout>
-                      <View style={styles.calloutContainer}>
-                        <Text style={styles.calloutTitle}>{donor.name}</Text>
-                        <Text style={styles.calloutSubtitle}>{donor.bloodGroup} Donor</Text>
-                        <Text style={styles.calloutSubtitle}>{donor.phone}</Text>
-                      </View>
-                    </Callout>
-                  </Marker>
-                )
-              ))}
-            </MapView>
-          )}
+                  title={donor.name || `Donor (${donor.bloodGroup})`}
+                  description={`Blood Group: ${donor.bloodGroup}`}
+                >
+                  <Callout>
+                    <View style={styles.calloutContainer}>
+                      <Text style={styles.calloutTitle}>{donor.name || `Donor (${donor.bloodGroup})`}</Text>
+                      <Text style={styles.calloutSubtitle}>{donor.bloodGroup} Donor</Text>
+                      {donor.phone ? <Text style={styles.calloutSubtitle}>{donor.phone}</Text> : null}
+                    </View>
+                  </Callout>
+                </Marker>
+              )
+            ))}
+          </MapView>
         </View>
       ) : (
         <FlatList
@@ -301,6 +283,13 @@ export default function DonorsScreen() {
               title="No donors nearby"
               message="Try clearing filters or widening your search area to discover available donors."
             />
+          }
+          ListFooterComponent={
+            hasMore ? (
+              <TouchableOpacity style={{ padding: 16, alignItems: 'center' }} onPress={() => fetchDonors(page + 1)}>
+                <Text style={{ color: theme.primary, fontWeight: 'bold' }}>Load more donors</Text>
+              </TouchableOpacity>
+            ) : null
           }
         />
       )}

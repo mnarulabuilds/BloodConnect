@@ -9,8 +9,8 @@ os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("NODE_ENV", "test")
 os.environ.setdefault("CORS_ORIGIN", "*")
 
-from app.config import get_settings
 from app import db as db_module
+from app.config import get_settings
 
 
 @pytest.fixture(autouse=True)
@@ -27,6 +27,7 @@ def mongo_client():
 @pytest.fixture
 def client():
     from fastapi.testclient import TestClient
+
     from app.main import fastapi_app
 
     return TestClient(fastapi_app)

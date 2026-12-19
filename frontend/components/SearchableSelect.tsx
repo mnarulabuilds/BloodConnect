@@ -179,7 +179,7 @@ export default function SearchableSelect<T = string>({
                             >
                                 <Ionicons name="add-circle-outline" size={18} color={theme.primary} />
                                 <Text style={[styles.customItemText, { color: theme.primary }]}>
-                                    Use "{query.trim()}"
+                                    Use {query.trim()}
                                 </Text>
                             </TouchableOpacity>
                         )}
@@ -229,7 +229,7 @@ export default function SearchableSelect<T = string>({
                                     <View style={styles.emptyContainer}>
                                         <Ionicons name="search-outline" size={40} color={theme.border} />
                                         <Text style={[styles.emptyText, { color: theme.textSecondary }]}>
-                                            No results for "{query}"
+                                            No results for {query}
                                         </Text>
                                     </View>
                                 ) : null

@@ -46,9 +46,15 @@ def test_users_me_and_delete(client, mongo_client):
     assert me.json()["data"]["email"] == "me@test.com"
     assert "password" not in me.json()["data"]
 
+    other = ObjectId()
+    mongo_client.users.insert_one({"_id": other, "email": "o@test.com", "password": "x", "name": "O", "phone": "1", "location": "L", "role": "donor"})
+    chat_id = mongo_client.chats.insert_one({"participants": [uid, other], "status": "active"}).inserted_id
+    mongo_client.messages.insert_one({"chatId": chat_id, "senderId": uid, "text": "bye", "read": False})
+
     deleted = client.delete("/api/users/me", headers=_auth_header(uid))
     assert deleted.status_code == 200
     assert mongo_client.users.count_documents({"_id": uid}) == 0
+    assert mongo_client.messages.count_documents({"chatId": chat_id}) == 0
 
 
 def test_profile_duplicate_email_rejected(client, mongo_client):
@@ -109,8 +115,9 @@ def test_public_request_hides_requestor_phone(client, mongo_client):
             "createdAt": datetime.now(timezone.utc),
         }
     )
-    res = client.get("/api/requests")
+    res = client.get("/api/requests", headers=_auth_header(uid))
     assert res.status_code == 200
     requestor = res.json()["data"][0]["requestor"]
     assert requestor["name"] == "Requestor"
     assert "phone" not in requestor
+    assert res.json()["data"][0]["contact"] == "8888888888"

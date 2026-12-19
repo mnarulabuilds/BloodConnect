@@ -2,12 +2,25 @@
   "name": "bloodconnect",
   "private": true,
   "scripts": {
+    "dev": "npm run dev:docker",
     "dev:docker": "docker compose -f docker-compose.dev.yml up --build",
     "dev:docker:down": "docker compose -f docker-compose.dev.yml down",
+    "start": "npm run dev:docker",
+    "seed": "cd backend && PY=$(test -x .venv/bin/python && echo .venv/bin/python || echo python3) && $PY -m scripts.seed",
+    "seed:docker": "docker compose -f docker-compose.dev.yml exec backend python -m scripts.seed",
     "test": "npm run test:backend && npm run test:frontend",
     "test:backend": "cd backend && PY=$(test -x .venv/bin/python && echo .venv/bin/python || echo python3) && $PY -m pytest --cov=app --cov-config=.coveragerc --cov-report=term-missing",
+    "test:frontend": "npm --prefix frontend run test:coverage",
     "lint:frontend": "npm --prefix frontend run lint",
-    "seed": "cd backend && PY=$(test -x .venv/bin/python && echo .venv/bin/python || echo python3) && $PY -m scripts.seed",
-    "test:frontend": "npm --prefix frontend run test:coverage"
+    "lint:backend": "cd backend && PY=$(test -x .venv/bin/python && echo .venv/bin/python || echo python3) && $PY -m ruff check app tests scripts",
+    "prod:up": "docker compose up -d --build",
+    "prod:up:https": "docker compose -f docker-compose.yml -f docker-compose.https.yml up -d --build",
+    "prod:down": "docker compose down",
+    "prod:down:https": "docker compose -f docker-compose.yml -f docker-compose.https.yml down",
+    "mobile:start": "npm --prefix frontend start",
+    "mobile:android": "npm --prefix frontend run android",
+    "mobile:ios": "npm --prefix frontend run ios",
+    "mobile:build:preview": "cd frontend && npx eas-cli build --profile preview --platform all",
+    "mobile:build:prod": "cd frontend && npx eas-cli build --profile production --platform all"
   }
 }

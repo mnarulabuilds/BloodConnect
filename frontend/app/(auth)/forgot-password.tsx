@@ -3,8 +3,7 @@ import { StyleSheet, View, Text, TextInput, TouchableOpacity, useColorScheme, Ke
 import { Colors, Spacing } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import axios from 'axios';
-import { resolveApiBaseUrl } from '@/utils/apiBase';
+import { authService } from '@/utils/api';
 
 export default function ForgotPasswordScreen() {
     const colorScheme = useColorScheme() ?? 'light';
@@ -27,8 +26,7 @@ export default function ForgotPasswordScreen() {
         setSuccessMessage('');
 
         try {
-            const baseUrl = resolveApiBaseUrl();
-            await axios.post(`${baseUrl}/auth/forgotpassword`, { email });
+            await authService.forgotPassword(email);
 
             setSuccessMessage('If an account with that email exists, a password reset link has been sent.');
         } catch (e: any) {
@@ -54,7 +52,7 @@ export default function ForgotPasswordScreen() {
                     </View>
                     <Text style={[styles.title, { color: theme.text }]}>Forgot Password?</Text>
                     <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                        Enter your email address and we'll send you a link to reset your password.
+                        Enter your email address and we will send you a link to reset your password.
                     </Text>
                 </View>
 

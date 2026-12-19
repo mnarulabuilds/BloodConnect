@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 from unittest.mock import MagicMock, patch
 
-import pytest
 from bson import ObjectId
 
 from app.utils.email import send_email
@@ -21,6 +20,7 @@ def test_register_duplicate_email(client, mongo_client):
         "phone": "1234567890",
         "location": "Delhi",
         "bloodGroup": "A+",
+        "acceptedTerms": True,
     }
     assert client.post("/api/auth/register", json=payload).status_code == 201
     assert client.post("/api/auth/register", json=payload).status_code == 400
@@ -83,15 +83,17 @@ def test_donor_filters_and_get(client, mongo_client):
             "nextEligibleDate": datetime.now(timezone.utc),
         }
     )
-    res = client.get("/api/donors", params={"bloodGroup": "B+", "select": "name,bloodGroup", "sort": "name"})
+    viewer = ObjectId()
+    mongo_client.users.insert_one({"_id": viewer, "email": "viewer2@test.com", "password": "x", "name": "V", "phone": "1234567890", "location": "L", "role": "hospital"})
+    res = client.get("/api/donors", params={"bloodGroup": "B+", "select": "name,bloodGroup", "sort": "name"}, headers=_auth_header(viewer))
     assert res.status_code == 200
     donor_id = res.json()["data"][0]["_id"]
-    detail = client.get(f"/api/donors/{donor_id}")
+    detail = client.get(f"/api/donors/{donor_id}", headers=_auth_header(viewer))
     assert detail.status_code == 200
     assert "password" not in detail.json()["data"]
     assert "email" not in detail.json()["data"]
-    assert client.get("/api/donors/notanid").status_code == 400
-    assert client.get(f"/api/donors/{ObjectId()}").status_code == 404
+    assert client.get("/api/donors/notanid", headers=_auth_header(viewer)).status_code == 400
+    assert client.get(f"/api/donors/{ObjectId()}", headers=_auth_header(viewer)).status_code == 404
 
 
 def test_request_authorization(client, mongo_client):
@@ -177,6 +179,7 @@ def test_start_chat_with_request_id(client, mongo_client):
             {"_id": uid2, "email": "s2@test.com", "password": "x", "name": "S2", "phone": "1", "location": "L", "role": "donor", "bloodGroup": "A+"},
         ]
     )
+    mongo_client.bloodrequests.insert_one({"_id": req_id, "requestor": uid2, "bloodGroup": "A+", "status": "open", "location": "L", "contact": "1234567890"})
     res = client.post(
         "/api/chats",
         headers=_auth_header(uid1),
@@ -185,16 +188,20 @@ def test_start_chat_with_request_id(client, mongo_client):
     assert res.status_code == 200
 
 
-def test_donor_geo_query(client):
-    res = client.get("/api/donors", params={"latitude": 28.6, "longitude": 77.2, "radius": 10})
+def test_donor_geo_query(client, mongo_client):
+    viewer = ObjectId()
+    mongo_client.users.insert_one({"_id": viewer, "email": "geo@test.com", "password": "x", "name": "G", "phone": "1234567890", "location": "L", "role": "hospital"})
+    res = client.get("/api/donors", params={"latitude": 28.6, "longitude": 77.2, "radius": 10}, headers=_auth_header(viewer))
     assert res.status_code == 200
 
 
 def test_requests_filters(client, mongo_client):
+    viewer = ObjectId()
+    mongo_client.users.insert_one({"_id": viewer, "email": "rf@test.com", "password": "x", "name": "R", "phone": "1234567890", "location": "L", "role": "hospital"})
     mongo_client.bloodrequests.insert_one(
         {"bloodGroup": "O+", "hospital": "H", "location": "L", "contact": "1234567890", "requestor": ObjectId(), "status": "open", "urgency": "Critical"}
     )
-    res = client.get("/api/requests", params={"bloodGroup": "O+", "urgency": "Critical", "status": "open"})
+    res = client.get("/api/requests", params={"bloodGroup": "O+", "urgency": "Critical", "status": "open"}, headers=_auth_header(viewer))
     assert res.status_code == 200
 
 

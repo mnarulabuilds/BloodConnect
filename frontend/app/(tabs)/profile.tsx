@@ -4,6 +4,7 @@ import { Colors, Spacing } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/context/AuthContext';
 import { userService } from '@/utils/api';
+import type { EligibilityAnswers } from '@/types';
 import { useToast } from '@/context/ToastContext';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
@@ -27,6 +28,14 @@ export default function ProfileScreen() {
     const [editPhone, setEditPhone] = useState(user?.phone || '');
     const [editBloodGroup, setEditBloodGroup] = useState(user?.bloodGroup || '');
     const [isSaving, setIsSaving] = useState(false);
+    const [eligibility, setEligibility] = useState<EligibilityAnswers>({
+        ageAtLeast18: false,
+        weightAtLeast50kg: false,
+        feelingWell: false,
+        notPregnant: false,
+        noRecentIllness: false,
+        noRecentTattooOrTravelRisk: false,
+    });
 
     // Calculate eligibility (90 days)
     const nextEligibleDate = new Date(user?.nextEligibleDate || 0);
@@ -57,9 +66,13 @@ export default function ProfileScreen() {
     const handleChecklistSubmit = async () => {
         setChecklistLoading(true);
         try {
-            await updateUser({ isMedicalHistoryClear: true });
+            const response = await userService.submitEligibility(eligibility);
+            await updateUser({});
             setShowChecklist(false);
-            showToast({ message: 'Medical status updated!', type: 'success' });
+            showToast({
+                message: response.data.data.isMedicalHistoryClear ? 'You are marked eligible to donate.' : 'You are currently not eligible based on the checklist.',
+                type: response.data.data.isMedicalHistoryClear ? 'success' : 'info',
+            });
         } catch (e) {
             showToast({ message: 'Failed to update medical status.', type: 'error' });
         } finally {
@@ -233,7 +246,13 @@ export default function ProfileScreen() {
                         </TouchableOpacity>
                     </View>
                     <Text style={styles.userName}>{user?.name || 'Guest User'}</Text>
-                    <Text style={styles.userRole}>{user?.role === 'donor' ? 'Donor' : 'Recipient'} • Verified</Text>
+                    <Text style={styles.userRole}>
+                        {user?.role === 'donor' ? 'Donor' : user?.role === 'admin' ? 'Admin' : 'Recipient'}
+                        {' • '}
+                        {user?.role === 'hospital'
+                            ? (user.hospitalVerified ? 'Verified hospital' : 'Verification pending')
+                            : (user?.emailVerified === false ? 'Email unverified' : 'Email verified')}
+                    </Text>
                 </View>
             </View>
 
@@ -323,9 +342,16 @@ export default function ProfileScreen() {
 
                 <Text style={[styles.sectionTitle, { color: theme.text }]}>Account Settings</Text>
                 <View style={[styles.sectionCard, { backgroundColor: theme.surface, borderColor: theme.border }]}>
-                    <OptionItem icon="notifications-outline" title="Notifications" />
-                    <OptionItem icon="shield-checkmark-outline" title="Privacy & Security" />
-                    <OptionItem icon="help-circle-outline" title="Help & Support" />
+                    <OptionItem icon="notifications-outline" title="Notifications" onPress={() => router.push('/settings/notifications')} />
+                    <OptionItem icon="shield-checkmark-outline" title="Privacy & Security" onPress={() => router.push('/settings/privacy')} />
+                    <OptionItem icon="help-circle-outline" title="Help & Support" onPress={() => router.push('/settings/help')} />
+                    {user?.role === 'hospital' && (
+                        <OptionItem icon="business-outline" title="Hospital verification" value={user.verificationStatus || 'unsubmitted'} onPress={() => router.push('/settings/hospital')} />
+                    )}
+                    {user?.emailVerified === false && (
+                        <OptionItem icon="mail-outline" title="Verify email" onPress={() => router.push('/verify-email')} />
+                    )}
+                    <OptionItem icon="list-outline" title="My requests" onPress={() => router.push('/my-requests')} />
                 </View>
 
                 <TouchableOpacity
@@ -376,18 +402,23 @@ export default function ProfileScreen() {
                             Please confirm the following to ensure safe donation:
                         </Text>
 
-                        <View style={styles.checkItem}>
-                            <Ionicons name="checkbox" size={20} color={theme.primary} />
-                            <Text style={[styles.checkText, { color: theme.text }]}>I am currently in good health.</Text>
-                        </View>
-                        <View style={styles.checkItem}>
-                            <Ionicons name="checkbox" size={20} color={theme.primary} />
-                            <Text style={[styles.checkText, { color: theme.text }]}>I haven't had a tattoo in 6 months.</Text>
-                        </View>
-                        <View style={styles.checkItem}>
-                            <Ionicons name="checkbox" size={20} color={theme.primary} />
-                            <Text style={[styles.checkText, { color: theme.text }]}>I am not on any heavy medication.</Text>
-                        </View>
+                        {([
+                            ['ageAtLeast18', 'I am at least 18 years old.'],
+                            ['weightAtLeast50kg', 'I weigh at least 50 kg.'],
+                            ['feelingWell', 'I currently feel well.'],
+                            ['notPregnant', 'I am not pregnant or recently postpartum.'],
+                            ['noRecentIllness', 'I have had no recent illness or infection.'],
+                            ['noRecentTattooOrTravelRisk', 'I have no recent tattoo or travel-related risk.'],
+                        ] as [keyof EligibilityAnswers, string][]).map(([key, label]) => (
+                            <TouchableOpacity
+                                key={key}
+                                style={styles.checkItem}
+                                onPress={() => setEligibility((prev) => ({ ...prev, [key]: !prev[key] }))}
+                            >
+                                <Ionicons name={eligibility[key] ? 'checkbox' : 'square-outline'} size={20} color={theme.primary} />
+                                <Text style={[styles.checkText, { color: theme.text }]}>{label}</Text>
+                            </TouchableOpacity>
+                        ))}
 
                         <TouchableOpacity
                             style={[styles.modalSubmit, { backgroundColor: theme.primary }]}

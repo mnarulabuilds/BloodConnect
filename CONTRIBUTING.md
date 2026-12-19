@@ -19,21 +19,10 @@ cp .env.example .env
 npm install
 ```
 
-Optional demo data:
+Optional demo data, with Docker already running:
 
 ```bash
-cd backend && source .venv/bin/activate
-export MONGODB_URI=mongodb://127.0.0.1:27017/bloodconnect
-export JWT_SECRET=dev_jwt_secret_change_in_production_min_32_chars
-python -m scripts.seed
-```
-
-## Verify environment
-
-```bash
-export MONGODB_URI=...
-export JWT_SECRET=...
-./scripts/check-env.sh
+npm run seed:docker
 ```
 
 ## Tests
@@ -44,18 +33,9 @@ From repo root:
 npm test
 ```
 
-Backend only:
-
-```bash
-cd backend && .venv/bin/python -m pytest
-```
-
-## API docs
-
-When the backend is running: [http://localhost:5001/docs](http://localhost:5001/docs)
-
 ## Conventions
 
 - Backend: FastAPI routers under `backend/app/routers`, shared logic in `backend/app/services`
 - Frontend: Expo Router screens in `frontend/app`, shared types in `frontend/types`
 - API role `hospital` is labeled **Recipient** in the mobile UI
+- Donor and request browsing requires authentication

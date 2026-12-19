@@ -1,39 +1,25 @@
-from datetime import datetime, timezone
 
-from bson import ObjectId
 
-from app.utils.security import hash_password
+from app.utils.security import create_access_token, create_refresh_token
+from tests.helpers import donor_doc
 
 
 def _create_donor(db, email="donor@test.com"):
-    user_id = ObjectId()
-    db.users.insert_one(
-        {
-            "_id": user_id,
-            "name": "Donor",
-            "email": email,
-            "password": hash_password("Password1"),
-            "phone": "1234567890",
-            "location": "City",
-            "role": "donor",
-            "bloodGroup": "A+",
-            "isAvailable": True,
-            "isMedicalHistoryClear": True,
-            "nextEligibleDate": datetime.now(timezone.utc),
-        }
-    )
-    return user_id
+    uid, doc = donor_doc(email)
+    db.users.insert_one(doc)
+    return uid
 
 
 def test_register_requires_blood_group(client):
     res = client.post(
         "/api/auth/register",
         json={
-            "name": "A",
+            "name": "Alice",
             "email": "a@test.com",
             "password": "Password1",
             "phone": "1234567890",
             "location": "X",
+            "acceptedTerms": True,
         },
     )
     assert res.status_code == 400
@@ -49,10 +35,12 @@ def test_register_and_login(client, mongo_client):
             "phone": "1234567890",
             "location": "Delhi",
             "bloodGroup": "A+",
+            "acceptedTerms": True,
         },
     )
     assert res.status_code == 201
     assert res.json()["accessToken"]
+    assert res.json()["user"]["isMedicalHistoryClear"] is False
 
     bad = client.post("/api/auth/login", json={"email": "alice@test.com", "password": "wrong"})
     assert bad.status_code == 401
@@ -74,6 +62,19 @@ def test_refresh_and_logout(client, mongo_client):
         headers={"Authorization": f"Bearer {refreshed.json()['accessToken']}"},
     )
     assert logout.status_code == 200
+
+
+def test_refresh_token_cannot_call_api(client, mongo_client):
+    uid = _create_donor(mongo_client, "refreshapi@test.com")
+    refresh = create_refresh_token(uid)
+    res = client.get("/api/users/me", headers={"Authorization": f"Bearer {refresh}"})
+    assert res.status_code == 401
+
+
+def test_access_token_cannot_refresh(client, mongo_client):
+    uid = _create_donor(mongo_client, "accessrefresh@test.com")
+    res = client.post("/api/auth/refresh", json={"refreshToken": create_access_token(uid)})
+    assert res.status_code == 401
 
 
 def test_forgot_password_unknown_user(client):

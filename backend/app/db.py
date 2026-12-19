@@ -36,12 +36,15 @@ def ensure_indexes() -> None:
     db.bloodrequests.create_index("status")
     db.bloodrequests.create_index("bloodGroup")
     db.bloodrequests.create_index("requestor")
+    db.bloodrequests.create_index("donor")
+    db.bloodrequests.create_index([("coordinates", "2dsphere")])
 
     db.chats.create_index("participants")
     db.chats.create_index([("updatedAt", DESCENDING)])
     db.messages.create_index([("chatId", ASCENDING), ("createdAt", ASCENDING)])
     db.pushtokens.create_index("token", unique=True)
     db.pushtokens.create_index("userId")
+    db.reports.create_index([("createdAt", DESCENDING)])
 
     _indexes_ensured = True
 

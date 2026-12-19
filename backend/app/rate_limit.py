@@ -20,3 +20,7 @@ def sensitive_auth_limit() -> str:
 
 def public_api_limit() -> str:
     return "300/minute" if _is_relaxed_env() else "60/minute"
+
+
+def write_api_limit() -> str:
+    return "300/minute" if _is_relaxed_env() else "30/minute"

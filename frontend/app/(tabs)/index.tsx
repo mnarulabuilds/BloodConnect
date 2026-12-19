@@ -20,17 +20,19 @@ export default function HomeScreen() {
   const [requests, setRequests] = useState<BloodRequest[]>([]);
   const [donorCount, setDonorCount] = useState(0);
   const [savedCount, setSavedCount] = useState(0);
+  const [urgentCount, setUrgentCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
 
   const fetchRequests = useCallback(async () => {
     try {
       const [requestsRes, statsRes] = await Promise.all([
-        requestService.getRequests(),
+        requestService.getRequests({ status: 'open', limit: 3 }),
         donorService.getStats()
       ]);
       setRequests(requestsRes.data.data.slice(0, 3));
       setDonorCount(statsRes.data.totalDonors);
       setSavedCount(statsRes.data.totalSaved);
+      setUrgentCount(statsRes.data.urgentCount ?? 0);
     } catch (error) {
       console.error('Error fetching data:', error);
       showToast({ message: 'Failed to load data', type: 'error' });
@@ -59,6 +61,13 @@ export default function HomeScreen() {
 
   const handleHelp = async (recipientId: string, requestId: string) => {
     try {
+      if (user?.role === 'donor') {
+        try {
+          await requestService.acceptRequest(requestId);
+        } catch {
+          // Continue to chat if this donor already accepted the request.
+        }
+      }
       const response = await chatService.startChat(recipientId, requestId);
       router.push({
         pathname: '/chat/[id]',
@@ -66,11 +75,9 @@ export default function HomeScreen() {
       });
     } catch (error) {
       console.error('Error starting chat:', error);
-      showToast({ message: 'Could not open chat. Please try again.', type: 'error' });
+      showToast({ message: 'Could not accept this request. Please try again.', type: 'error' });
     }
   };
-
-  const urgentCount = requests.filter(r => r.urgency === 'Critical' || r.urgency === 'Urgent').length;
 
   return (
     <ScrollView style={[styles.container, { backgroundColor: theme.background }]}>
@@ -109,7 +116,7 @@ export default function HomeScreen() {
           <QuickAction title="Find Donors" icon="search" color="#4CAF50" href="/donors" />
           <QuickAction title="Request Blood" icon="medkit" color="#FF9800" href="/request-blood" />
           <QuickAction title="Profile" icon="person" color="#2196F3" href="/profile" />
-          <QuickAction title="Chats" icon="chatbubbles" color="#9C27B0" href="/chats" />
+          <QuickAction title="My Requests" icon="list" color="#9C27B0" href="/my-requests" />
         </View>
 
         <View style={styles.emergencyCard}>

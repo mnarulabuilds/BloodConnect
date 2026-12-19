@@ -1,4 +1,5 @@
 from datetime import datetime
+from math import atan2, cos, radians, sin, sqrt
 from typing import Any
 
 from bson import ObjectId
@@ -38,11 +39,30 @@ def serialize_doc(doc: dict[str, Any] | None) -> dict[str, Any] | None:
     return out
 
 
+def coarsen_coordinates(coordinates: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not coordinates:
+        return None
+    values = coordinates.get("coordinates") or []
+    if len(values) < 2 or values[0] is None or values[1] is None:
+        return None
+    return {
+        "type": "Point",
+        "coordinates": [round(float(values[0]), 2), round(float(values[1]), 2)],
+    }
+
+
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    radius = 6371.0
+    dlat = radians(lat2 - lat1)
+    dlon = radians(lon2 - lon1)
+    a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlon / 2) ** 2
+    return radius * 2 * atan2(sqrt(a), sqrt(1 - a))
+
+
 ALLOWED_DONOR_SELECT = {
     "name",
     "bloodGroup",
     "location",
-    "phone",
     "isAvailable",
     "coordinates",
     "avatar",
@@ -52,24 +72,48 @@ ALLOWED_DONOR_SELECT = {
 
 DONOR_PUBLIC_FIELDS = (
     *ALLOWED_DONOR_SELECT,
-    "lastDonationDate",
-    "nextEligibleDate",
-    "isMedicalHistoryClear",
+    "distanceKm",
+    "phone",
 )
 
+
 def default_donor_projection(extra_fields: set[str] | None = None) -> dict[str, int]:
-    fields = set(DONOR_PUBLIC_FIELDS)
+    fields = set(ALLOWED_DONOR_SELECT) | {"phone"}
     if extra_fields:
-        fields &= extra_fields
+        fields &= extra_fields | {"phone"}
     projection = {field: 1 for field in fields}
     projection["_id"] = 1
+    projection["coordinates"] = 1
     return projection
 
 
-def donor_public(user: dict[str, Any], *, include_phone: bool = False) -> dict[str, Any]:
+def donor_public(
+    user: dict[str, Any],
+    *,
+    include_phone: bool = False,
+    viewer_coords: tuple[float, float] | None = None,
+) -> dict[str, Any]:
     serialized = serialize_doc(user) or {}
-    public_fields = DONOR_PUBLIC_FIELDS if include_phone else tuple(f for f in DONOR_PUBLIC_FIELDS if f != "phone")
-    return {key: serialized[key] for key in public_fields if key in serialized} | {"_id": serialized.get("_id")}
+    coarse = coarsen_coordinates(user.get("coordinates"))
+    public: dict[str, Any] = {
+        "_id": serialized.get("_id"),
+        "name": f"Donor ({serialized.get('bloodGroup') or 'Unknown'})",
+        "bloodGroup": serialized.get("bloodGroup"),
+        "location": serialized.get("location"),
+        "isAvailable": serialized.get("isAvailable", True),
+        "avatar": serialized.get("avatar", ""),
+        "role": serialized.get("role"),
+        "createdAt": serialized.get("createdAt"),
+    }
+    if coarse:
+        public["coordinates"] = coarse
+    if include_phone and serialized.get("phone"):
+        public["phone"] = serialized["phone"]
+        public["name"] = serialized.get("name") or public["name"]
+    if viewer_coords and coarse:
+        lng, lat = coarse["coordinates"]
+        public["distanceKm"] = round(haversine_km(viewer_coords[0], viewer_coords[1], lat, lng), 1)
+    return {key: value for key, value in public.items() if value is not None}
 
 
 def requestor_public(user: dict[str, Any] | None) -> dict[str, str] | None:
@@ -93,7 +137,12 @@ def user_public(user: dict[str, Any]) -> dict[str, Any]:
         "isAvailable": user.get("isAvailable", True),
         "lastDonationDate": user.get("lastDonationDate"),
         "nextEligibleDate": user.get("nextEligibleDate"),
-        "isMedicalHistoryClear": user.get("isMedicalHistoryClear", True),
+        "isMedicalHistoryClear": user.get("isMedicalHistoryClear", False),
+        "emailVerified": user.get("emailVerified", True),
+        "hospitalVerified": user.get("hospitalVerified", False),
+        "verificationStatus": user.get("verificationStatus"),
+        "acceptedTerms": user.get("acceptedTerms", False),
+        "notificationsEnabled": user.get("notificationsEnabled", True),
         "latitude": coord_values[1] if len(coord_values) > 1 else None,
         "longitude": coord_values[0] if len(coord_values) > 0 else None,
     }

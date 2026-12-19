@@ -5,23 +5,25 @@ from bson import ObjectId
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
 from app.config import get_settings
-from app.rate_limit import auth_route_limit, limiter, sensitive_auth_limit
-from app.dependencies import get_current_user
 from app.db import get_db
+from app.dependencies import get_current_user
+from app.rate_limit import auth_route_limit, limiter, sensitive_auth_limit
 from app.schemas import (
     ForgotPasswordBody,
     LoginBody,
     RefreshBody,
     RegisterBody,
     ResetPasswordBody,
+    VerifyEmailBody,
 )
 from app.utils.email import send_email
 from app.utils.mongo_helpers import user_public
 from app.utils.security import (
     create_access_token,
     create_refresh_token,
-    decode_token,
+    decode_refresh_token,
     generate_reset_token,
+    generate_verification_token,
     hash_password,
     hash_token,
     verify_password,
@@ -43,17 +45,35 @@ def _token_response(user: dict, status_code: int = 200):
     }
 
 
+def _send_verification_email(user: dict, background_tasks: BackgroundTasks) -> None:
+    raw, hashed, expire = generate_verification_token()
+    get_db().users.update_one(
+        {"_id": user["_id"]},
+        {"$set": {"emailVerifyToken": hashed, "emailVerifyExpire": expire}},
+    )
+    settings = get_settings()
+    verify_url = f"{settings['CLIENT_URL']}/verify-email?token={raw}"
+    message = (
+        "Hello,\n\nPlease verify your BloodConnect email address.\n\n"
+        f"Open this link:\n\n{verify_url}\n\n"
+        "This link expires in 24 hours.\n"
+    )
+    background_tasks.add_task(send_email, user["email"], "Verify your BloodConnect email", message)
+
+
 @router.post("/register", status_code=201)
 @limiter.limit(auth_route_limit())
-def register(request: Request, body: RegisterBody):
+def register(request: Request, body: RegisterBody, background_tasks: BackgroundTasks):
     role = "hospital" if body.role == "hospital" else "donor"
     if role == "donor" and not body.bloodGroup:
         raise HTTPException(status_code=400, detail={"success": False, "error": "Donors must specify a blood group"})
 
     db = get_db()
     if db.users.find_one({"email": body.email.lower()}):
-        raise HTTPException(status_code=400, detail={"success": False, "error": "An account with this email already exists"})
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Unable to create account with those details"})
 
+    settings = get_settings()
+    email_verified = not settings["REQUIRE_EMAIL_VERIFICATION"]
     user_doc = {
         "name": body.name.strip(),
         "email": body.email.lower(),
@@ -63,17 +83,28 @@ def register(request: Request, body: RegisterBody):
         "role": role,
         "isAvailable": True,
         "avatar": "",
-        "isMedicalHistoryClear": True,
+        "isMedicalHistoryClear": False,
+        "emailVerified": email_verified,
+        "acceptedTerms": True,
+        "notificationsEnabled": True,
         "nextEligibleDate": datetime.now(timezone.utc),
         "createdAt": datetime.now(timezone.utc),
+        "blockedUsers": [],
     }
     if role == "donor":
         user_doc["bloodGroup"] = body.bloodGroup
+    if role == "hospital":
+        user_doc["hospitalVerified"] = False
+        user_doc["verificationStatus"] = "pending" if body.hospitalLicense else "unsubmitted"
+        if body.hospitalLicense:
+            user_doc["hospitalLicense"] = body.hospitalLicense.strip()
     if body.latitude is not None and body.longitude is not None:
         user_doc["coordinates"] = {"type": "Point", "coordinates": [float(body.longitude), float(body.latitude)]}
 
     result = db.users.insert_one(user_doc)
     user_doc["_id"] = result.inserted_id
+    if settings["REQUIRE_EMAIL_VERIFICATION"]:
+        _send_verification_email(user_doc, background_tasks)
     return _token_response(user_doc, 201)
 
 
@@ -84,6 +115,30 @@ def login(request: Request, body: LoginBody):
     if not user or not verify_password(body.password, user["password"]):
         raise HTTPException(status_code=401, detail={"success": False, "error": "Invalid credentials"})
     return _token_response(user)
+
+
+@router.post("/verify-email")
+@limiter.limit(auth_route_limit())
+def verify_email(request: Request, body: VerifyEmailBody):
+    hashed = hash_token(body.token)
+    db = get_db()
+    user = db.users.find_one({"emailVerifyToken": hashed, "emailVerifyExpire": {"$gt": datetime.now(timezone.utc)}})
+    if not user:
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Invalid or expired verification token"})
+    db.users.update_one(
+        {"_id": user["_id"]},
+        {"$set": {"emailVerified": True}, "$unset": {"emailVerifyToken": "", "emailVerifyExpire": ""}},
+    )
+    return {"success": True, "data": "Email verified"}
+
+
+@router.post("/resend-verification")
+@limiter.limit(sensitive_auth_limit())
+def resend_verification(request: Request, background_tasks: BackgroundTasks, user=Depends(get_current_user)):
+    if user.get("emailVerified", True):
+        return {"success": True, "data": "Email already verified"}
+    _send_verification_email(user, background_tasks)
+    return {"success": True, "data": "Verification email sent"}
 
 
 @router.post("/forgotpassword")
@@ -101,9 +156,6 @@ def forgot_password(request: Request, body: ForgotPasswordBody, background_tasks
     )
 
     settings = get_settings()
-    if settings["NODE_ENV"] != "production":
-        logger.info("Password reset token generated (dev only): %s", raw)
-
     reset_url = f"{settings['CLIENT_URL']}/reset-password?token={raw}"
     message = (
         "Hello,\n\nYou requested to reset your password.\n\n"
@@ -117,7 +169,7 @@ def forgot_password(request: Request, body: ForgotPasswordBody, background_tasks
 @router.put("/resetpassword/{resettoken}")
 @limiter.limit(sensitive_auth_limit())
 def reset_password(request: Request, resettoken: str, body: ResetPasswordBody):
-    hashed = __import__("hashlib").sha256(resettoken.encode("utf-8")).hexdigest()
+    hashed = hash_token(resettoken)
     db = get_db()
     user = db.users.find_one({"resetPasswordToken": hashed, "resetPasswordExpire": {"$gt": datetime.now(timezone.utc)}})
     if not user:
@@ -127,7 +179,11 @@ def reset_password(request: Request, resettoken: str, body: ResetPasswordBody):
         {"_id": user["_id"]},
         {
             "$set": {"password": hash_password(body.password)},
-            "$unset": {"resetPasswordToken": "", "resetPasswordExpire": ""},
+            "$unset": {
+                "resetPasswordToken": "",
+                "resetPasswordExpire": "",
+                "refreshToken": "",
+            },
         },
     )
     return {"success": True, "data": "Password reset successful"}
@@ -139,7 +195,7 @@ def refresh_token(request: Request, body: RefreshBody):
     if not body.refreshToken:
         raise HTTPException(status_code=400, detail={"success": False, "error": "Refresh token is required"})
     try:
-        decoded = decode_token(body.refreshToken)
+        decoded = decode_refresh_token(body.refreshToken)
     except Exception:
         raise HTTPException(status_code=401, detail={"success": False, "error": "Invalid or expired refresh token"})
 
@@ -150,6 +206,9 @@ def refresh_token(request: Request, body: RefreshBody):
 
 
 @router.post("/logout")
-def logout_user(user=Depends(get_current_user)):
-    get_db().users.update_one({"_id": user["_id"]}, {"$unset": {"refreshToken": ""}})
+@limiter.limit(auth_route_limit())
+def logout_user(request: Request, user=Depends(get_current_user)):
+    db = get_db()
+    db.users.update_one({"_id": user["_id"]}, {"$unset": {"refreshToken": ""}})
+    db.pushtokens.delete_many({"userId": user["_id"]})
     return {"success": True, "data": "Logged out successfully"}

@@ -1,5 +1,5 @@
 from app.utils.mongo_helpers import is_valid_object_id, serialize_doc, user_public
-from app.utils.security import hash_password, verify_password, hash_token
+from app.utils.security import hash_password, hash_token, verify_password
 
 
 def test_security_helpers():

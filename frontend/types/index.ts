@@ -11,6 +11,11 @@ export interface User {
   lastDonationDate?: string;
   nextEligibleDate?: string;
   isMedicalHistoryClear?: boolean;
+  emailVerified?: boolean;
+  hospitalVerified?: boolean;
+  verificationStatus?: string;
+  acceptedTerms?: boolean;
+  notificationsEnabled?: boolean;
   latitude?: number;
   longitude?: number;
 }
@@ -30,16 +35,18 @@ export interface ApiResponse<T> {
 
 export interface BloodRequest {
   _id: string;
-  patientName: string;
+  patientName?: string;
   bloodGroup: string;
   hospital: string;
   location: string;
   urgency: 'Normal' | 'Urgent' | 'Critical';
   units: number;
-  contact: string;
-  status: 'open' | 'completed' | 'cancelled';
+  contact?: string;
+  status: 'open' | 'accepted' | 'completed' | 'cancelled';
   requestor: { _id?: string; name?: string } | string;
   donor?: string;
+  donorConfirmed?: boolean;
+  hospitalVerified?: boolean;
   createdAt: string;
 }
 
@@ -72,14 +79,15 @@ export interface Message {
 
 export interface Donor {
   _id: string;
-  id: string;
+  id?: string;
   name: string;
   bloodGroup: string;
   location: string;
-  phone: string;
+  phone?: string;
   isAvailable: boolean;
   role: string;
   avatar?: string;
+  distanceKm?: number;
   coordinates?: {
     type: string;
     coordinates: [number, number];
@@ -89,6 +97,7 @@ export interface Donor {
 export interface DonorStats {
   totalDonors: number;
   totalSaved: number;
+  urgentCount?: number;
   groupStats: { group: string; count: number }[];
 }
 
@@ -107,6 +116,8 @@ export interface RegisterData {
   role?: string;
   latitude?: number | null;
   longitude?: number | null;
+  acceptedTerms: boolean;
+  hospitalLicense?: string;
 }
 
 export interface LoginCredentials {
@@ -122,6 +133,8 @@ export interface CreateRequestData {
   units?: number;
   urgency?: string;
   contact: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface PaginationParams {
@@ -133,6 +146,7 @@ export interface RequestFilterParams extends PaginationParams {
   bloodGroup?: string;
   urgency?: string;
   status?: string;
+  mine?: boolean;
 }
 
 export function getRequestorId(requestor: BloodRequest['requestor']): string {
@@ -142,7 +156,17 @@ export function getRequestorId(requestor: BloodRequest['requestor']): string {
 
 export interface DonorFilterParams extends PaginationParams {
   bloodGroup?: string;
+  compatibleWith?: string;
   latitude?: number;
   longitude?: number;
   radius?: number;
+}
+
+export interface EligibilityAnswers {
+  ageAtLeast18: boolean;
+  weightAtLeast50kg: boolean;
+  feelingWell: boolean;
+  notPregnant: boolean;
+  noRecentIllness: boolean;
+  noRecentTattooOrTravelRisk: boolean;
 }
