@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo import ReturnDocument
 
 from app.db import get_db
-from app.dependencies import get_current_user
+from app.dependencies import get_current_user, get_current_user_allow_unverified
 from app.rate_limit import limiter, write_api_limit
 from app.schemas import BlockBody, EligibilityBody, HospitalVerificationBody, ReportBody, UpdateProfileBody
 from app.services.profile import apply_profile_updates
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/users", tags=["users"])
 
 
 @router.get("/me")
-def get_me(user=Depends(get_current_user)):
+def get_me(user=Depends(get_current_user_allow_unverified)):
     return {"success": True, "data": user_public(user)}
 
 

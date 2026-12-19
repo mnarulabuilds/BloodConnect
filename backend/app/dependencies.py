@@ -4,8 +4,9 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.requests import Request
 
+from app.config import get_settings
 from app.db import get_db
-from app.services.donor_eligibility import maybe_restore_availability
+from app.services.donor_eligibility import is_email_verified, maybe_restore_availability
 from app.utils.security import decode_access_token
 
 security = HTTPBearer(auto_error=False)
@@ -22,7 +23,11 @@ def _load_user(user_id: str) -> dict | None:
     return user
 
 
-def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(security)):
+def email_verification_required(user: dict) -> bool:
+    return bool(get_settings()["REQUIRE_EMAIL_VERIFICATION"]) and not is_email_verified(user)
+
+
+def _authenticate(credentials: HTTPAuthorizationCredentials | None, *, require_verified: bool) -> dict:
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail={"success": False, "error": "Not authorized to access this route"})
 
@@ -34,7 +39,24 @@ def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(
     user = _load_user(payload.get("id", ""))
     if not user:
         raise HTTPException(status_code=401, detail={"success": False, "error": "User no longer exists"})
+    if require_verified and email_verification_required(user):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "success": False,
+                "error": "Please verify your email address",
+                "code": "EMAIL_NOT_VERIFIED",
+            },
+        )
     return user
+
+
+def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(security)):
+    return _authenticate(credentials, require_verified=True)
+
+
+def get_current_user_allow_unverified(credentials: HTTPAuthorizationCredentials | None = Depends(security)):
+    return _authenticate(credentials, require_verified=False)
 
 
 def get_optional_user(credentials: HTTPAuthorizationCredentials | None = Depends(security)):

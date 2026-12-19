@@ -185,6 +185,7 @@ def test_security_headers_and_root(client):
     root = client.get("/")
     assert root.status_code == 200
     assert root.headers.get("x-content-type-options") == "nosniff"
+    assert "default-src 'none'" in root.headers.get("content-security-policy", "")
     health = client.get("/health")
     assert health.status_code == 200
 

@@ -35,6 +35,9 @@ export default function LoginScreen() {
             router.replace('/(tabs)');
         } catch (e: any) {
             setGeneralError(e.message);
+            if (String(e.message || '').toLowerCase().includes('verify your email')) {
+                router.push('/verify-email');
+            }
         } finally {
             setIsLoading(false);
         }

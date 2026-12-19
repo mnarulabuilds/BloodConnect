@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TextInput, TouchableOpacity, View, useColorScheme } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Colors, Spacing } from '@/constants/theme';
-import { authService } from '@/utils/api';
+import { authService, userService } from '@/utils/api';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
+import { storage } from '@/utils/storage';
 
 export default function VerifyEmailScreen() {
   const theme = Colors[(useColorScheme() ?? 'light') as 'light' | 'dark'];
@@ -18,7 +19,13 @@ export default function VerifyEmailScreen() {
     setLoading(true);
     try {
       await authService.verifyEmail(value.trim());
-      await updateUser({});
+      try {
+        const me = await userService.getMe();
+        await storage.setItem('user', JSON.stringify(me.data.data));
+        await updateUser({});
+      } catch {
+        // Session may be absent after a login denial; verification itself already succeeded.
+      }
       showToast({ message: 'Email verified', type: 'success' });
       router.replace('/(tabs)');
     } catch {

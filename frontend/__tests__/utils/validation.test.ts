@@ -1,4 +1,4 @@
-import { validateEmail, validateLoginForm, validatePassword, validatePhone, validateRequired } from '@/utils/validation';
+import { isAllowedAvatarDataUrl, validateEmail, validateLoginForm, validatePassword, validatePhone, validateRequired } from '@/utils/validation';
 
 describe('validation utils', () => {
   it('validates email presence and format', () => {
@@ -36,5 +36,14 @@ describe('validation utils', () => {
     expect(validatePhone('').valid).toBe(false);
     expect(validatePhone('123').valid).toBe(false);
     expect(validatePhone('1234567890').valid).toBe(true);
+  });
+
+  it('allows raster avatar data URLs and rejects SVG or script payloads', () => {
+    expect(isAllowedAvatarDataUrl('')).toBe(true);
+    expect(isAllowedAvatarDataUrl('data:image/jpeg;base64,/9j/AA==')).toBe(true);
+    expect(isAllowedAvatarDataUrl('data:image/png;base64,iVBORw0KGgo=')).toBe(true);
+    expect(isAllowedAvatarDataUrl('data:image/svg+xml;base64,PHN2Zz4=')).toBe(false);
+    expect(isAllowedAvatarDataUrl('data:text/html;base64,PHNjcmlwdD4=')).toBe(false);
+    expect(isAllowedAvatarDataUrl('javascript:alert(1)')).toBe(false);
   });
 });

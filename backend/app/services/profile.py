@@ -1,3 +1,6 @@
+import base64
+import binascii
+import re
 from datetime import datetime, timezone
 
 from fastapi import HTTPException
@@ -6,6 +9,43 @@ from app.config import BLOOD_GROUPS
 from app.db import get_db
 
 MAX_AVATAR_LENGTH = 400_000
+ALLOWED_AVATAR_MIME = {
+    "image/jpeg": (b"\xff\xd8\xff",),
+    "image/jpg": (b"\xff\xd8\xff",),
+    "image/png": (b"\x89PNG\r\n\x1a\n",),
+    "image/gif": (b"GIF87a", b"GIF89a"),
+    "image/webp": (b"RIFF",),
+}
+AVATAR_DATA_URL_RE = re.compile(r"^data:(image/(?:jpeg|jpg|png|gif|webp));base64,([A-Za-z0-9+/=\s]+)$", re.IGNORECASE)
+
+
+def _validate_avatar(avatar: str) -> None:
+    if not avatar:
+        return
+    if len(avatar) > MAX_AVATAR_LENGTH:
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Avatar image is too large"})
+
+    lowered = avatar.lower()
+    if "svg" in lowered or "script" in lowered or lowered.startswith("data:text/") or "javascript:" in lowered:
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Avatar must be a JPEG, PNG, GIF, or WebP image"})
+
+    match = AVATAR_DATA_URL_RE.match(avatar.strip())
+    if not match:
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Avatar must be a JPEG, PNG, GIF, or WebP image"})
+
+    mime = match.group(1).lower()
+    try:
+        payload = base64.b64decode(match.group(2), validate=False)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Avatar image data is invalid"}) from None
+
+    signatures = ALLOWED_AVATAR_MIME.get(mime)
+    if not signatures or not any(payload.startswith(sig) for sig in signatures):
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Avatar image content does not match its type"})
+    if mime == "image/webp" and payload[8:12] != b"WEBP":
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Avatar image content does not match its type"})
+    if payload.lstrip()[:1] in (b"<", b"{") or b"<svg" in payload[:256].lower() or b"<script" in payload[:256].lower():
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Avatar must be a JPEG, PNG, GIF, or WebP image"})
 
 
 def apply_profile_updates(user: dict, fields: dict) -> dict:
@@ -57,10 +97,7 @@ def apply_profile_updates(user: dict, fields: dict) -> dict:
 
     if "avatar" in update_data:
         avatar = update_data["avatar"] or ""
-        if avatar and not avatar.startswith("data:image/"):
-            raise HTTPException(status_code=400, detail={"success": False, "error": "Avatar must be an image data URL"})
-        if len(avatar) > MAX_AVATAR_LENGTH:
-            raise HTTPException(status_code=400, detail={"success": False, "error": "Avatar image is too large"})
+        _validate_avatar(avatar)
 
     if "isAvailable" in update_data and update_data["isAvailable"]:
         next_eligible = user.get("nextEligibleDate")

@@ -51,7 +51,7 @@ function RootLayoutNav() {
   }, [user, isLoading, segments]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.emailVerified === false) return;
 
     registerForPushNotifications().then((token) => {
       pushTokenRef.current = token;

@@ -49,6 +49,18 @@ export function validatePhone(phone: string): FieldValidationResult {
   return { valid: true };
 }
 
+const ALLOWED_AVATAR_DATA_URL = /^data:image\/(jpeg|jpg|png|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i;
+
+export function isAllowedAvatarDataUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return true;
+  const lowered = trimmed.toLowerCase();
+  if (lowered.includes('svg') || lowered.includes('script') || lowered.startsWith('data:text/') || lowered.includes('javascript:')) {
+    return false;
+  }
+  return ALLOWED_AVATAR_DATA_URL.test(trimmed);
+}
+
 export function validateLoginForm(email: string, password: string) {
   const emailResult = validateEmail(email);
   const passwordResult = validateRequired(password, 'Password');

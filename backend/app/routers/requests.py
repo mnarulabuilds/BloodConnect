@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from bson import ObjectId
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from pymongo import ReturnDocument
 
 from app.db import get_db
 from app.dependencies import get_current_user
@@ -142,8 +143,6 @@ def accept_request(request: Request, request_id: str, user=Depends(get_current_u
     existing = db.bloodrequests.find_one({"_id": ObjectId(request_id)})
     if not existing:
         raise HTTPException(status_code=404, detail={"success": False, "error": "Request not found"})
-    if existing.get("status") != "open":
-        raise HTTPException(status_code=400, detail={"success": False, "error": "Request is not open"})
     if str(existing.get("requestor")) == str(user["_id"]):
         raise HTTPException(status_code=400, detail={"success": False, "error": "You cannot accept your own request"})
 
@@ -153,11 +152,23 @@ def accept_request(request: Request, request_id: str, user=Depends(get_current_u
     if not is_compatible(user.get("bloodGroup"), existing.get("bloodGroup")):
         raise HTTPException(status_code=400, detail={"success": False, "error": "Your blood group is not compatible with this request"})
 
-    db.bloodrequests.update_one(
-        {"_id": existing["_id"]},
-        {"$set": {"status": "accepted", "donor": user["_id"], "acceptedAt": datetime.now(timezone.utc), "donorConfirmed": False}},
+    updated = db.bloodrequests.find_one_and_update(
+        {"_id": existing["_id"], "status": "open", "requestor": {"$ne": user["_id"]}},
+        {
+            "$set": {
+                "status": "accepted",
+                "donor": user["_id"],
+                "acceptedAt": datetime.now(timezone.utc),
+                "donorConfirmed": False,
+            }
+        },
+        return_document=ReturnDocument.AFTER,
     )
-    updated = db.bloodrequests.find_one({"_id": existing["_id"]})
+    if not updated:
+        current = db.bloodrequests.find_one({"_id": existing["_id"]})
+        if not current:
+            raise HTTPException(status_code=404, detail={"success": False, "error": "Request not found"})
+        raise HTTPException(status_code=400, detail={"success": False, "error": "Request is not open"})
     return {"success": True, "data": _serialize_request(updated, user)}
 
 

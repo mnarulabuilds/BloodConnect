@@ -164,7 +164,7 @@ Set `CORS_ORIGIN` and `CLIENT_URL` to the public web origin, and `EXPO_PUBLIC_AP
 
 `.github/workflows/ci.yml` runs lint, tests, and production image builds.
 
-`.github/workflows/deploy.yml` deploys on push to `main`/`master` when these repository secrets exist:
+`.github/workflows/deploy.yml` deploys after CI succeeds on `main`/`master` (or after a manual dispatch that re-runs CI) when these repository secrets exist:
 
 - `DEPLOY_HOST`
 - `DEPLOY_USER`
@@ -172,6 +172,10 @@ Set `CORS_ORIGIN` and `CLIENT_URL` to the public web origin, and `EXPO_PUBLIC_AP
 - `DEPLOY_PATH` (directory of the cloned repo on the server)
 
 The server should already have Docker, this repo cloned at `DEPLOY_PATH`, and a production `.env`.
+
+## Security
+
+See [SECURITY.md](./SECURITY.md) for email-verification enforcement, avatar restrictions, container defaults, and the deploy gate.
 
 ## API notes
 

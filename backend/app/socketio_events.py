@@ -5,6 +5,7 @@ from bson import ObjectId
 
 from app.config import get_settings
 from app.db import get_db
+from app.services.donor_eligibility import is_email_verified
 from app.utils.mongo_helpers import is_valid_object_id
 from app.utils.security import decode_access_token
 
@@ -35,8 +36,10 @@ def register_socket_events(sio: socketio.AsyncServer) -> None:
             return False
         try:
             payload = decode_access_token(token)
-            user = get_db().users.find_one({"_id": ObjectId(payload["id"])}, {"_id": 1})
+            user = get_db().users.find_one({"_id": ObjectId(payload["id"])}, {"_id": 1, "emailVerified": 1})
             if not user:
+                return False
+            if get_settings()["REQUIRE_EMAIL_VERIFICATION"] and not is_email_verified(user):
                 return False
             await sio.save_session(sid, {"userId": payload["id"]})
             logger.info("User connected")

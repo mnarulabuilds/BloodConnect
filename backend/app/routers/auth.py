@@ -6,7 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
 from app.config import get_settings
 from app.db import get_db
-from app.dependencies import get_current_user
+from app.dependencies import email_verification_required, get_current_user_allow_unverified
 from app.rate_limit import auth_route_limit, limiter, sensitive_auth_limit
 from app.schemas import (
     ForgotPasswordBody,
@@ -114,6 +114,15 @@ def login(request: Request, body: LoginBody):
     user = get_db().users.find_one({"email": body.email.lower()})
     if not user or not verify_password(body.password, user["password"]):
         raise HTTPException(status_code=401, detail={"success": False, "error": "Invalid credentials"})
+    if email_verification_required(user):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "success": False,
+                "error": "Please verify your email address",
+                "code": "EMAIL_NOT_VERIFIED",
+            },
+        )
     return _token_response(user)
 
 
@@ -134,7 +143,9 @@ def verify_email(request: Request, body: VerifyEmailBody):
 
 @router.post("/resend-verification")
 @limiter.limit(sensitive_auth_limit())
-def resend_verification(request: Request, background_tasks: BackgroundTasks, user=Depends(get_current_user)):
+def resend_verification(
+    request: Request, background_tasks: BackgroundTasks, user=Depends(get_current_user_allow_unverified)
+):
     if user.get("emailVerified", True):
         return {"success": True, "data": "Email already verified"}
     _send_verification_email(user, background_tasks)
@@ -207,7 +218,7 @@ def refresh_token(request: Request, body: RefreshBody):
 
 @router.post("/logout")
 @limiter.limit(auth_route_limit())
-def logout_user(request: Request, user=Depends(get_current_user)):
+def logout_user(request: Request, user=Depends(get_current_user_allow_unverified)):
     db = get_db()
     db.users.update_one({"_id": user["_id"]}, {"$unset": {"refreshToken": ""}})
     db.pushtokens.delete_many({"userId": user["_id"]})
