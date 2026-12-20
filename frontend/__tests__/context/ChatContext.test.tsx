@@ -50,7 +50,7 @@ describe('ChatContext', () => {
     };
     (io as jest.Mock).mockReturnValue(socket);
 
-    const authState = { token: 'token', user: { id: '1' } };
+    const authState = { token: 'token' as string | null, user: { id: '1' } };
     (useAuth as jest.Mock).mockImplementation(() => authState);
 
     const wrapper = ({ children }: { children: React.ReactNode }) => (

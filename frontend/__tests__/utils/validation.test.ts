@@ -3,7 +3,9 @@ import { isAllowedAvatarDataUrl, validateEmail, validateLoginForm, validatePassw
 describe('validation utils', () => {
   it('validates email presence and format', () => {
     expect(validateEmail('').valid).toBe(false);
-    expect(validateEmail('bad').valid).toBe(false);
+    for (const invalid of ['bad', 'a@@example.com', 'a@b..com', 'x a@b.com', 'a@b.com extra']) {
+      expect(validateEmail(invalid).valid).toBe(false);
+    }
     expect(validateEmail('user@example.com').valid).toBe(true);
   });
 

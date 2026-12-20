@@ -15,7 +15,7 @@ LOCAL_CORS_ORIGINS = [
 
 
 def get_app_env() -> str:
-    return os.getenv("APP_ENV") or os.getenv("NODE_ENV", "development")
+    return (os.getenv("APP_ENV") or os.getenv("NODE_ENV", "development")).strip().lower()
 
 
 def _parse_cors_origins() -> list[str]:
@@ -40,9 +40,9 @@ def get_settings():
 
     if not mongodb_uri:
         raise RuntimeError("FATAL: Missing required environment variable: MONGODB_URI")
-    if not jwt_secret:
+    if not jwt_secret or not jwt_secret.strip():
         raise RuntimeError("FATAL: Missing required environment variable: JWT_SECRET")
-    if app_env == "production" and len(jwt_secret) < 32:
+    if app_env == "production" and len(jwt_secret.strip()) < 32:
         raise RuntimeError("FATAL: JWT_SECRET must be at least 32 characters in production")
 
     is_production = app_env == "production"

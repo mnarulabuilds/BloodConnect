@@ -11,6 +11,13 @@
     "test": "jest",
     "test:coverage": "jest --coverage"
   },
+  "overrides": {
+    "tar": "^8.0.2",
+    "postcss": "8.5.35",
+    "ws@7": "^7.5.14",
+    "brace-expansion@1": "1.1.22",
+    "react-native": "$react-native"
+  },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
     "@react-native-async-storage/async-storage": "^2.2.0",

@@ -31,8 +31,8 @@ def create_socket_server() -> socketio.AsyncServer:
 def register_socket_events(sio: socketio.AsyncServer) -> None:
     @sio.event
     async def connect(sid, environ, auth):
-        token = (auth or {}).get("token")
-        if not token:
+        token = auth.get("token") if isinstance(auth, dict) else None
+        if not isinstance(token, str) or not token.strip():
             return False
         try:
             payload = decode_access_token(token)
@@ -63,7 +63,7 @@ def register_socket_events(sio: socketio.AsyncServer) -> None:
         if not user_id:
             await sio.emit("error", {"error": "Not authorized to join this chat"}, to=sid)
             return
-        if not is_valid_object_id(chat_id):
+        if not isinstance(chat_id, str) or not is_valid_object_id(chat_id):
             await sio.emit("error", {"error": "Invalid chat ID"}, to=sid)
             return
         chat = get_db().chats.find_one({"_id": ObjectId(chat_id)})

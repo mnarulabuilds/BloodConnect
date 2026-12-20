@@ -7,7 +7,7 @@ export function validateEmail(email: string): FieldValidationResult {
   if (!email.trim()) {
     return { valid: false, message: 'Email address is required' };
   }
-  if (!/\S+@\S+\.\S+/.test(email)) {
+  if (!/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(email.trim())) {
     return { valid: false, message: 'Please enter a valid email' };
   }
   return { valid: true };

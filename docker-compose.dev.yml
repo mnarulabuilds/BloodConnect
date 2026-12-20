@@ -2,7 +2,7 @@ services:
   mongo:
     image: mongo:7
     ports:
-      - '27017:27017'
+      - '127.0.0.1:27017:27017'
     volumes:
       - mongo_dev_data:/data/db
     healthcheck:
@@ -17,7 +17,7 @@ services:
       dockerfile: Dockerfile.dev
     ports:
       # Host 5001 avoids macOS AirPlay Receiver on 5000
-      - '5001:5000'
+      - '127.0.0.1:5001:5000'
     environment:
       APP_ENV: development
       NODE_ENV: development
@@ -38,7 +38,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile.dev
     ports:
-      - '8081:8081'
+      - '127.0.0.1:8081:8081'
     environment:
       EXPO_PUBLIC_API_BASE_URL: http://localhost:5001/api
     volumes:

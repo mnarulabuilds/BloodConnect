@@ -180,6 +180,7 @@ describe('AuthContext', () => {
         phone: '1234567890',
         location: 'Delhi',
         bloodGroup: 'A+',
+        acceptedTerms: true,
       })
     ).rejects.toThrow('Invalid response');
   });
@@ -214,6 +215,7 @@ describe('AuthContext', () => {
         phone: '1234567890',
         location: 'Delhi',
         bloodGroup: 'A+',
+        acceptedTerms: true,
       });
     });
 
